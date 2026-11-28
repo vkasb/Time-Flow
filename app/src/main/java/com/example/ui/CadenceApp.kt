@@ -143,6 +143,8 @@ fun CadenceApp(
     var showQuickShift by remember { mutableStateOf(false) }
     var showSaveTemplateDialog by remember { mutableStateOf(false) }
     var showCreateTemplateDialog by remember { mutableStateOf(false) }
+    var activeTemplateId by remember { mutableStateOf<String?>(null) }
+    var editingTemplateBlockIndex by remember { mutableStateOf<Int?>(null) }
     var showNewActivityDialog by remember { mutableStateOf(false) }
     var showAlertCalendar by remember { mutableStateOf(false) }
     var hasNotifPermission by remember { mutableStateOf(viewModel.alertEngine.hasNotificationPermission()) }
@@ -151,7 +153,12 @@ fun CadenceApp(
         showSettings = false
     }
 
-    BackHandler(enabled = workspace == AppWorkspace.ROUTINE && !showSettings && currentTab != CadenceDestination.TIMELINE) {
+    BackHandler(
+        enabled = workspace == AppWorkspace.ROUTINE &&
+            !showSettings &&
+            currentTab != CadenceDestination.TIMELINE &&
+            !(currentTab == CadenceDestination.TEMPLATES && activeTemplateId != null)
+    ) {
         currentTab = CadenceDestination.TIMELINE
     }
 
@@ -249,7 +256,12 @@ fun CadenceApp(
                                     val selected = currentTab == dest
                                     NavigationBarItem(
                                         selected = selected,
-                                        onClick = { currentTab = dest },
+                                        onClick = {
+                                            currentTab = dest
+                                            if (dest != CadenceDestination.TEMPLATES) {
+                                                editingTemplateBlockIndex = null
+                                            }
+                                        },
                                         icon = {
                                             Icon(
                                                 imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
@@ -322,16 +334,27 @@ fun CadenceApp(
                                 }
 
                                 CadenceDestination.TEMPLATES -> {
-                                    FloatingActionButton(
-                                        onClick = { showCreateTemplateDialog = true },
-                                        shape = RoundedCornerShape(16.dp),
-                                        containerColor = MaterialTheme.colorScheme.secondary,
-                                        contentColor = MaterialTheme.colorScheme.onSecondary,
-                                        modifier = Modifier
-                                            .size(56.dp)
-                                            .testTag("fab_create_template")
-                                    ) {
-                                        Icon(Icons.Default.Add, contentDescription = "Create template")
+                                    if (editingTemplateBlockIndex == null) {
+                                        FloatingActionButton(
+                                            onClick = {
+                                                if (activeTemplateId != null) {
+                                                    editingTemplateBlockIndex = -1
+                                                } else {
+                                                    showCreateTemplateDialog = true
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(16.dp),
+                                            containerColor = MaterialTheme.colorScheme.secondary,
+                                            contentColor = MaterialTheme.colorScheme.onSecondary,
+                                            modifier = Modifier
+                                                .size(56.dp)
+                                                .testTag("fab_create_template")
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Add,
+                                                contentDescription = if (activeTemplateId != null) "Add block to template" else "Create template"
+                                            )
+                                        }
                                     }
                                 }
 
@@ -390,7 +413,12 @@ fun CadenceApp(
                                     val selected = currentTab == dest
                                     NavigationRailItem(
                                         selected = selected,
-                                        onClick = { currentTab = dest },
+                                        onClick = {
+                                            currentTab = dest
+                                            if (dest != CadenceDestination.TEMPLATES) {
+                                                editingTemplateBlockIndex = null
+                                            }
+                                        },
                                         icon = {
                                             Icon(
                                                 imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
@@ -507,10 +535,15 @@ fun CadenceApp(
                                         CadenceDestination.TEMPLATES -> {
                                             TemplatesScreen(
                                                 uiState = uiState,
+                                                activeTemplateId = activeTemplateId,
+                                                editingBlockIndex = editingTemplateBlockIndex,
+                                                onSelectTemplate = { activeTemplateId = it },
+                                                onChangeEditingBlockIndex = { editingTemplateBlockIndex = it },
                                                 showCreateCustomDialog = showCreateTemplateDialog,
                                                 onOpenCreateCustomDialog = { showCreateTemplateDialog = true },
                                                 onDismissCreateCustomDialog = { showCreateTemplateDialog = false },
                                                 onSaveCurrentDay = viewModel::saveCurrentDayAsTemplate,
+                                                onCreateTemplate = viewModel::createEmptyTemplate,
                                                 onSaveCustomTemplate = viewModel::saveCustomTemplate,
                                                 onApplyToDate = viewModel::applyTemplateToDate,
                                                 onApplyToWeekdays = viewModel::applyTemplateToWeekdays,

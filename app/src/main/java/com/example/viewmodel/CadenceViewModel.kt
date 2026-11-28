@@ -454,14 +454,28 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
         emoji: String,
         blocks: List<TemplateBlockDto>
     ) {
-        if (name.isBlank() || blocks.isEmpty()) {
-            showMessage("Enter a template name and at least one block.")
+        if (name.isBlank()) {
+            showMessage("Enter a template name.")
             return
         }
         viewModelScope.launch {
             repository.saveCustomTemplate(existingId, name, description, emoji, blocks)
-            showMessage("Saved template \"$name\" (${blocks.size} blocks)")
+            showMessage("Saved template \"$name\"")
         }
+    }
+
+    fun createEmptyTemplate(
+        name: String,
+        description: String,
+        emoji: String
+    ): String {
+        val newId = UUID.randomUUID().toString()
+        val trimmed = name.trim().ifBlank { "New Template" }
+        viewModelScope.launch {
+            repository.saveCustomTemplate(newId, trimmed, description, emoji, emptyList())
+            showMessage("Created template \"$trimmed\"")
+        }
+        return newId
     }
 
     fun applyTemplateToDate(

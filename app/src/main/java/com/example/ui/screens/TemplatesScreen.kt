@@ -73,7 +73,6 @@ import com.example.R
 import com.example.data.CuratedEmojis
 import com.example.data.DayTemplateUiModel
 import com.example.data.TemplateBlockDto
-import com.example.ui.components.CustomTemplateEditorDialog
 import com.example.ui.theme.MonoTimeStyle
 import com.example.ui.theme.parseHexColor
 import com.example.util.DateTimeUtils
@@ -82,10 +81,15 @@ import com.example.viewmodel.CadenceUiState
 @Composable
 fun TemplatesScreen(
     uiState: CadenceUiState,
+    activeTemplateId: String?,
+    editingBlockIndex: Int?,
+    onSelectTemplate: (String?) -> Unit,
+    onChangeEditingBlockIndex: (Int?) -> Unit,
     showCreateCustomDialog: Boolean,
     onOpenCreateCustomDialog: () -> Unit,
     onDismissCreateCustomDialog: () -> Unit,
     onSaveCurrentDay: (name: String, desc: String, emoji: String) -> Unit,
+    onCreateTemplate: (name: String, desc: String, emoji: String) -> String,
     onSaveCustomTemplate: (existingId: String?, name: String, desc: String, emoji: String, blocks: List<TemplateBlockDto>) -> Unit,
     onApplyToDate: (DayTemplateUiModel, String, Boolean) -> Unit,
     onApplyToWeekdays: (DayTemplateUiModel, Set<Int>, String) -> Unit,
@@ -96,144 +100,243 @@ fun TemplatesScreen(
     modifier: Modifier = Modifier
 ) {
     var showSaveDialog by remember { mutableStateOf(false) }
-    var editingTemplate by remember { mutableStateOf<DayTemplateUiModel?>(null) }
     var templateToApply by remember { mutableStateOf<DayTemplateUiModel?>(null) }
     var templateToDelete by remember { mutableStateOf<DayTemplateUiModel?>(null) }
     var overflowExpanded by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
-        // Header matching Reference Screenshot 1
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Templates",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onBackground
-            )
+    val activeTemplate = remember(uiState.templates, activeTemplateId) {
+        activeTemplateId?.let { id -> uiState.templates.firstOrNull { it.entity.id == id } }
+    }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onOpenLedger,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("templates_open_ledger_button")
-                ) {
-                    Icon(
-                        Icons.Default.AccountBalanceWallet,
-                        contentDescription = "Open Hisab Book",
-                        tint = MaterialTheme.colorScheme.primary
+    if (activeTemplate != null && editingBlockIndex != null) {
+        val editingIndex = editingBlockIndex
+        val existingBlock = activeTemplate.blocks.getOrNull(editingIndex)
+        val suggestedStart = remember(activeTemplate.blocks) {
+            val lastEnd = activeTemplate.blocks.maxOfOrNull { it.endMinutes }
+            if (lastEnd != null && lastEnd < 23 * 60) lastEnd else 9 * 60
+        }
+        val suggestedEnd = (suggestedStart + 40).coerceAtMost(1440)
+
+        TemplateBlockEditorScreen(
+            templateName = activeTemplate.entity.name,
+            initialBlock = existingBlock,
+            defaultStartMinutes = suggestedStart,
+            defaultEndMinutes = suggestedEnd,
+            defaultPreAlarmMinutes = uiState.preferences.globalPreAlarmMinutes,
+            tags = uiState.tags,
+            use24h = uiState.preferences.use24HourFormat,
+            onClose = { onChangeEditingBlockIndex(null) },
+            onSave = { updatedDto ->
+                val mutable = activeTemplate.blocks.toMutableList()
+                if (editingIndex in mutable.indices) {
+                    mutable[editingIndex] = updatedDto
+                } else {
+                    mutable.add(updatedDto)
+                }
+                val sorted = mutable.sortedWith(compareBy<TemplateBlockDto> { it.startMinutes }.thenBy { it.endMinutes })
+                onSaveCustomTemplate(
+                    activeTemplate.entity.id,
+                    activeTemplate.entity.name,
+                    activeTemplate.entity.description,
+                    activeTemplate.entity.emoji,
+                    sorted
+                )
+                onChangeEditingBlockIndex(null)
+            },
+            onDelete = if (existingBlock != null) {
+                {
+                    val mutable = activeTemplate.blocks.toMutableList()
+                    if (editingIndex in mutable.indices) {
+                        mutable.removeAt(editingIndex)
+                        onSaveCustomTemplate(
+                            activeTemplate.entity.id,
+                            activeTemplate.entity.name,
+                            activeTemplate.entity.description,
+                            activeTemplate.entity.emoji,
+                            mutable
+                        )
+                    }
+                    onChangeEditingBlockIndex(null)
+                }
+            } else null,
+            modifier = modifier
+        )
+    } else if (activeTemplate != null) {
+        TemplateDetailScreen(
+            template = activeTemplate,
+            tags = uiState.tags,
+            use24h = uiState.preferences.use24HourFormat,
+            onBack = {
+                onChangeEditingBlockIndex(null)
+                onSelectTemplate(null)
+            },
+            onOpenBlockAt = { idx -> onChangeEditingBlockIndex(idx) },
+            onAddBlock = { onChangeEditingBlockIndex(-1) },
+            onToggleBlockAlert = { idx ->
+                val mutable = activeTemplate.blocks.toMutableList()
+                val current = mutable.getOrNull(idx)
+                if (current != null) {
+                    val nextEnabled = !current.reminderEnabled
+                    mutable[idx] = current.copy(
+                        reminderEnabled = nextEnabled,
+                        alertNotification = nextEnabled
+                    )
+                    onSaveCustomTemplate(
+                        activeTemplate.entity.id,
+                        activeTemplate.entity.name,
+                        activeTemplate.entity.description,
+                        activeTemplate.entity.emoji,
+                        mutable
                     )
                 }
+            },
+            onRenameTemplate = { newName, newDesc, newEmoji ->
+                onSaveCustomTemplate(
+                    activeTemplate.entity.id,
+                    newName,
+                    newDesc,
+                    newEmoji,
+                    activeTemplate.blocks
+                )
+            },
+            onApplyTemplate = { templateToApply = activeTemplate },
+            onDeleteTemplate = { templateToDelete = activeTemplate },
+            modifier = modifier
+        )
+    } else {
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        ) {
+            // Header matching Reference Screenshot 1
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Templates",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
 
-                Box {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
-                        onClick = { overflowExpanded = true },
+                        onClick = onOpenLedger,
                         modifier = Modifier
                             .size(48.dp)
-                            .testTag("templates_overflow_button")
+                            .testTag("templates_open_ledger_button")
                     ) {
                         Icon(
-                            Icons.Default.MoreVert,
-                            contentDescription = "Templates menu",
-                            tint = MaterialTheme.colorScheme.onSurface
+                            Icons.Default.AccountBalanceWallet,
+                            contentDescription = "Open Hisab Book",
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
-                    DropdownMenu(
-                        expanded = overflowExpanded,
-                        onDismissRequest = { overflowExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Create New Template") },
-                            leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
-                            onClick = {
-                                overflowExpanded = false
-                                editingTemplate = null
-                                onOpenCreateCustomDialog()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Save Current Day as Template") },
-                            enabled = uiState.selectedDayBlocks.isNotEmpty(),
-                            leadingIcon = { Icon(Icons.Default.BookmarkAdd, contentDescription = null) },
-                            onClick = {
-                                overflowExpanded = false
-                                showSaveDialog = true
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Settings") },
-                            leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                            onClick = {
-                                overflowExpanded = false
-                                onOpenSettings()
-                            }
-                        )
-                    }
-                }
-            }
-        }
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 104.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (uiState.templates.isEmpty()) {
-                item(key = "templates_empty") {
-                    Card(
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(22.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                    Box {
+                        IconButton(
+                            onClick = { overflowExpanded = true },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("templates_overflow_button")
                         ) {
-                            Text(
-                                text = "No Templates Created Yet",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
+                            Icon(
+                                Icons.Default.MoreVert,
+                                contentDescription = "Templates menu",
+                                tint = MaterialTheme.colorScheme.onSurface
                             )
-                            Text(
-                                text = "Tap + to create reusable routine templates. Deleting a template cleanly removes all schedule blocks applied from it.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        DropdownMenu(
+                            expanded = overflowExpanded,
+                            onDismissRequest = { overflowExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Create New Template") },
+                                leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
+                                onClick = {
+                                    overflowExpanded = false
+                                    onOpenCreateCustomDialog()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Save Current Day as Template") },
+                                enabled = uiState.selectedDayBlocks.isNotEmpty(),
+                                leadingIcon = { Icon(Icons.Default.BookmarkAdd, contentDescription = null) },
+                                onClick = {
+                                    overflowExpanded = false
+                                    showSaveDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Settings") },
+                                leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                onClick = {
+                                    overflowExpanded = false
+                                    onOpenSettings()
+                                }
                             )
                         }
                     }
                 }
-            } else {
-                items(
-                    items = uiState.templates,
-                    key = { it.entity.id }
-                ) { template ->
-                    val appliedCount = remember(uiState.allBlocks, template.entity.id) {
-                        uiState.allBlocks.count { it.sourceTemplateId == template.entity.id }
+            }
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 104.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (uiState.templates.isEmpty()) {
+                    item(key = "templates_empty") {
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(22.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "No Templates Created Yet",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Tap + to create reusable routine templates. Deleting a template cleanly removes all schedule blocks applied from it.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
-                    DayTemplateCard(
-                        template = template,
-                        appliedCount = appliedCount,
-                        use24h = uiState.preferences.use24HourFormat,
-                        onApply = { templateToApply = template },
-                        onEdit = {
-                            editingTemplate = template
-                            onOpenCreateCustomDialog()
-                        },
-                        onDeleteRequest = { templateToDelete = template }
-                    )
+                } else {
+                    items(
+                        items = uiState.templates,
+                        key = { it.entity.id }
+                    ) { template ->
+                        val appliedCount = remember(uiState.allBlocks, template.entity.id) {
+                            uiState.allBlocks.count { it.sourceTemplateId == template.entity.id }
+                        }
+                        DayTemplateCard(
+                            template = template,
+                            appliedCount = appliedCount,
+                            use24h = uiState.preferences.use24HourFormat,
+                            onOpenDetail = {
+                                onChangeEditingBlockIndex(null)
+                                onSelectTemplate(template.entity.id)
+                            },
+                            onApply = { templateToApply = template },
+                            onDeleteRequest = { templateToDelete = template }
+                        )
+                    }
                 }
             }
         }
@@ -251,17 +354,14 @@ fun TemplatesScreen(
     }
 
     if (showCreateCustomDialog) {
-        CustomTemplateEditorDialog(
-            initialTemplate = editingTemplate,
-            tags = uiState.tags,
-            defaultPreAlarmMinutes = uiState.preferences.globalPreAlarmMinutes,
-            use24HourFormat = uiState.preferences.use24HourFormat,
-            onDismiss = {
+        TemplateMetaDialog(
+            isCreate = true,
+            onDismiss = onDismissCreateCustomDialog,
+            onConfirm = { name, desc, emoji ->
+                val newId = onCreateTemplate(name, desc, emoji)
+                onChangeEditingBlockIndex(null)
+                onSelectTemplate(newId)
                 onDismissCreateCustomDialog()
-                editingTemplate = null
-            },
-            onSave = { existingId, name, desc, emoji, blocks ->
-                onSaveCustomTemplate(existingId, name, desc, emoji, blocks)
             }
         )
     }
@@ -274,11 +374,15 @@ fun TemplatesScreen(
             onApplyDate = { dateKey, replaceExisting ->
                 onApplyToDate(tpl, dateKey, replaceExisting)
                 templateToApply = null
+                onChangeEditingBlockIndex(null)
+                onSelectTemplate(null)
                 onSwitchToTimeline()
             },
             onApplyWeekdays = { weekdays, startDate ->
                 onApplyToWeekdays(tpl, weekdays, startDate)
                 templateToApply = null
+                onChangeEditingBlockIndex(null)
+                onSelectTemplate(null)
                 onSwitchToTimeline()
             }
         )
@@ -302,6 +406,10 @@ fun TemplatesScreen(
                 Button(
                     onClick = {
                         onDeleteTemplate(tpl)
+                        if (activeTemplateId == tpl.entity.id) {
+                            onChangeEditingBlockIndex(null)
+                            onSelectTemplate(null)
+                        }
                         templateToDelete = null
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -327,8 +435,8 @@ private fun DayTemplateCard(
     template: DayTemplateUiModel,
     appliedCount: Int,
     use24h: Boolean,
+    onOpenDetail: () -> Unit,
     onApply: () -> Unit,
-    onEdit: () -> Unit,
     onDeleteRequest: () -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -343,7 +451,7 @@ private fun DayTemplateCard(
             .fillMaxWidth()
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
-            .clickable { expanded = !expanded }
+            .clickable(onClick = onOpenDetail)
             .testTag("template_card_${template.entity.id}")
     ) {
         Column(
@@ -398,11 +506,11 @@ private fun DayTemplateCard(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Edit Template") },
+                            text = { Text("Edit Blocks") },
                             leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
-                                onEdit()
+                                onOpenDetail()
                             }
                         )
                         DropdownMenuItem(
@@ -449,7 +557,7 @@ private fun DayTemplateCard(
                     onClick = { expanded = !expanded },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                 ) {
-                    Text(if (expanded) "Hide Blocks" else "View Blocks", style = MaterialTheme.typography.labelLarge)
+                    Text(if (expanded) "Hide Blocks" else "Quick Preview", style = MaterialTheme.typography.labelLarge)
                     Icon(
                         if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         contentDescription = null,
