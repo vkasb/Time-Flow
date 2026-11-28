@@ -86,6 +86,15 @@ class AlertEngine(private val context: Context) {
     companion object {
         const val CHANNEL_ID = "cadence_routine_alerts"
         private const val SAMPLE_RATE = 44100
+
+        @Volatile
+        private var INSTANCE: AlertEngine? = null
+
+        fun getInstance(context: Context): AlertEngine {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: AlertEngine(context.applicationContext).also { INSTANCE = it }
+            }
+        }
     }
 
     init {

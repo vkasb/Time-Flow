@@ -235,13 +235,16 @@ data class BackupPreferencesDto(
 
 @JsonClass(generateAdapter = true)
 data class CadenceBackupPayload(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val appName: String = "Cadence",
     val exportedAt: Long = System.currentTimeMillis(),
     val tags: List<BackupTagDto> = emptyList(),
     val blocks: List<BackupBlockDto> = emptyList(),
     val completions: List<BackupCompletionDto> = emptyList(),
     val templates: List<BackupTemplateDto> = emptyList(),
+    val ledgerParties: List<BackupLedgerPartyDto> = emptyList(),
+    val ledgerTransactions: List<BackupLedgerTransactionDto> = emptyList(),
+    val ledgerReminders: List<BackupLedgerReminderDto> = emptyList(),
     val preferences: BackupPreferencesDto? = null
 )
 

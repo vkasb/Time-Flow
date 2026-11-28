@@ -81,8 +81,8 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
 
     private val database = CadenceDatabase.getInstance(application)
     private val preferencesRepository = PreferencesRepository(application)
-    private val repository = CadenceRepository(database.cadenceDao(), preferencesRepository)
-    val alertEngine = AlertEngine(application)
+    private val repository = CadenceRepository(database.cadenceDao(), database.ledgerDao(), preferencesRepository)
+    val alertEngine = AlertEngine.getInstance(application)
 
     private val _selectedDateKey = MutableStateFlow(DateTimeUtils.todayDateKey())
     private val _clockTick = MutableStateFlow(
@@ -637,6 +637,5 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
 
     override fun onCleared() {
         super.onCleared()
-        alertEngine.shutdown()
     }
 }

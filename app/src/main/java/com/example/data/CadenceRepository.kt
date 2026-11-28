@@ -10,6 +10,7 @@ import java.util.UUID
 
 class CadenceRepository(
     private val dao: CadenceDao,
+    private val ledgerDao: LedgerDao,
     private val preferencesRepository: PreferencesRepository
 ) {
     private val moshi: Moshi = Moshi.Builder().build()
@@ -421,10 +422,14 @@ class CadenceRepository(
         val blocks = dao.getAllBlocksSnapshot()
         val completions = dao.getAllCompletionsSnapshot()
         val templates = dao.getTemplatesSnapshot()
+        val ledgerParties = ledgerDao.getPartiesSnapshot()
+        val ledgerTxs = ledgerDao.getTransactionsSnapshot()
+        val ledgerReminders = ledgerDao.getRemindersSnapshot()
         val prefs = preferencesRepository.getSnapshot()
+        val itemAdapter = moshi.adapter(LedgerLineItemWrapper::class.java)
 
         val payload = CadenceBackupPayload(
-            schemaVersion = 1,
+            schemaVersion = 2,
             appName = "Cadence",
             exportedAt = System.currentTimeMillis(),
             tags = tags.map {
@@ -463,6 +468,45 @@ class CadenceRepository(
                     description = it.description,
                     emoji = it.emoji,
                     blocks = decodeTemplateBlocks(it.blocksJson),
+                    createdAt = it.createdAt
+                )
+            },
+            ledgerParties = ledgerParties.map {
+                BackupLedgerPartyDto(it.id, it.name, it.phone, it.category, it.notes, it.createdAt)
+            },
+            ledgerTransactions = ledgerTxs.map { tx ->
+                val items = try {
+                    itemAdapter.fromJson(tx.itemsJson)?.items ?: emptyList()
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                BackupLedgerTransactionDto(
+                    id = tx.id,
+                    partyId = tx.partyId,
+                    type = tx.type,
+                    amount = tx.amount,
+                    title = tx.title,
+                    notes = tx.notes,
+                    dateKey = tx.dateKey,
+                    timeMinutes = tx.timeMinutes,
+                    items = items,
+                    createdAt = tx.createdAt
+                )
+            },
+            ledgerReminders = ledgerReminders.map {
+                BackupLedgerReminderDto(
+                    id = it.id,
+                    partyId = it.partyId,
+                    partyName = it.partyName,
+                    partyPhone = it.partyPhone,
+                    title = it.title,
+                    description = it.description,
+                    amount = it.amount,
+                    dateKey = it.dateKey,
+                    timeMinutes = it.timeMinutes,
+                    isCompleted = it.isCompleted,
+                    alertEnabled = it.alertEnabled,
+                    alertVoice = it.alertVoice,
                     createdAt = it.createdAt
                 )
             },
@@ -532,6 +576,45 @@ class CadenceRepository(
 
             dao.replaceAllData(tags, blocks, completions, templates)
 
+            if (payload.ledgerParties.isNotEmpty() || payload.ledgerTransactions.isNotEmpty() || payload.ledgerReminders.isNotEmpty()) {
+                val itemAdapter = moshi.adapter(LedgerLineItemWrapper::class.java)
+                val lParties = payload.ledgerParties.map {
+                    LedgerPartyEntity(it.id, it.name, it.phone, it.category, it.notes, it.createdAt)
+                }
+                val lTxs = payload.ledgerTransactions.map { tx ->
+                    LedgerTransactionEntity(
+                        id = tx.id,
+                        partyId = tx.partyId,
+                        type = tx.type,
+                        amount = tx.amount,
+                        title = tx.title,
+                        notes = tx.notes,
+                        dateKey = tx.dateKey,
+                        timeMinutes = tx.timeMinutes,
+                        itemsJson = itemAdapter.toJson(LedgerLineItemWrapper(tx.items)),
+                        createdAt = tx.createdAt
+                    )
+                }
+                val lReminders = payload.ledgerReminders.map { r ->
+                    LedgerReminderEntity(
+                        id = r.id,
+                        partyId = r.partyId,
+                        partyName = r.partyName,
+                        partyPhone = r.partyPhone,
+                        title = r.title,
+                        description = r.description,
+                        amount = r.amount,
+                        dateKey = r.dateKey,
+                        timeMinutes = r.timeMinutes,
+                        isCompleted = r.isCompleted,
+                        alertEnabled = r.alertEnabled,
+                        alertVoice = r.alertVoice,
+                        createdAt = r.createdAt
+                    )
+                }
+                ledgerDao.replaceAllLedgerData(lParties, lTxs, lReminders)
+            }
+
             payload.preferences?.let { p ->
                 val mode = ThemeMode.entries.firstOrNull { it.name == p.themeMode } ?: ThemeMode.SYSTEM
                 preferencesRepository.setThemeMode(mode)
@@ -542,7 +625,7 @@ class CadenceRepository(
                 preferencesRepository.setUse24HourFormat(p.use24HourFormat)
             }
 
-            Result.success("Restored ${blocks.size} blocks, ${templates.size} templates, and ${tags.size} tags.")
+            Result.success("Restored ${blocks.size} blocks, ${templates.size} templates, ${payload.ledgerParties.size} ledgers.")
         } catch (e: Exception) {
             Result.failure(IllegalArgumentException("Invalid Cadence JSON: ${e.localizedMessage ?: "Parse error"}"))
         }

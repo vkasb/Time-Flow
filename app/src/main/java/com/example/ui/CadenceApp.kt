@@ -20,16 +20,21 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewAgenda
@@ -37,12 +42,20 @@ import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Badge
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -50,6 +63,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,6 +86,8 @@ import com.example.data.TimeBlockEntity
 import com.example.ui.components.BlockEditorSheet
 import com.example.ui.components.FocusTimerSheet
 import com.example.ui.components.QuickShiftSheet
+import com.example.ui.ledger.LedgerDestination
+import com.example.ui.ledger.LedgerSuiteShell
 import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.SaveTemplateDialog
 import com.example.ui.screens.SettingsScreen
@@ -81,10 +97,16 @@ import com.example.ui.theme.CadenceTheme
 import com.example.util.DateTimeUtils
 import com.example.viewmodel.ActiveAlertBanner
 import com.example.viewmodel.CadenceViewModel
+import com.example.viewmodel.LedgerViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+enum class AppWorkspace {
+    ROUTINE,
+    LEDGER
+}
 
 enum class CadenceDestination(
     val route: String,
@@ -105,21 +127,36 @@ private data class EditorModalState(
 )
 
 @Composable
-fun CadenceApp(viewModel: CadenceViewModel) {
+fun CadenceApp(
+    viewModel: CadenceViewModel,
+    ledgerViewModel: LedgerViewModel
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val ledgerState by ledgerViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
+    var workspace by remember { mutableStateOf(AppWorkspace.ROUTINE) }
     var currentTab by remember { mutableStateOf(CadenceDestination.TIMELINE) }
+    var ledgerTab by remember { mutableStateOf(LedgerDestination.LEDGERS) }
+
     var editorModal by remember { mutableStateOf<EditorModalState?>(null) }
     var showQuickShift by remember { mutableStateOf(false) }
     var showSaveTemplateDialog by remember { mutableStateOf(false) }
     var hasNotifPermission by remember { mutableStateOf(viewModel.alertEngine.hasNotificationPermission()) }
 
-    // Back handler returns to Timeline from secondary tabs
-    BackHandler(enabled = currentTab != CadenceDestination.TIMELINE) {
+    BackHandler(enabled = drawerState.isOpen) {
+        scope.launch { drawerState.close() }
+    }
+
+    BackHandler(enabled = workspace == AppWorkspace.ROUTINE && currentTab != CadenceDestination.TIMELINE) {
         currentTab = CadenceDestination.TIMELINE
+    }
+
+    BackHandler(enabled = workspace == AppWorkspace.LEDGER && ledgerTab == LedgerDestination.LEDGERS && ledgerState.selectedPartyId == null) {
+        workspace = AppWorkspace.ROUTINE
     }
 
     // Runtime notification permission launcher (Android 13+)
@@ -192,265 +229,426 @@ fun CadenceApp(viewModel: CadenceViewModel) {
     }
 
     CadenceTheme(themeMode = uiState.preferences.themeMode) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useNavigationRail = maxWidth >= 680.dp
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            drawerContent = {
+                ModalDrawerSheet(
+                    modifier = Modifier.widthIn(max = 310.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 18.dp, horizontal = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            Text(
+                                text = "Cadence Suite",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Daily Routine & Hisab Ledger Book",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
 
-            Scaffold(
-                containerColor = MaterialTheme.colorScheme.background,
-                contentWindowInsets = WindowInsets.safeDrawing,
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-                bottomBar = {
-                    if (!useNavigationRail) {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 3.dp
-                        ) {
-                            CadenceDestination.entries.forEach { dest ->
-                                val selected = currentTab == dest
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { currentTab = dest },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                            contentDescription = stringResource(dest.labelRes)
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+
+                        Text(
+                            text = "DAILY ROUTINE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                        CadenceDestination.entries.forEach { dest ->
+                            val selected = workspace == AppWorkspace.ROUTINE && currentTab == dest
+                            NavigationDrawerItem(
+                                selected = selected,
+                                onClick = {
+                                    workspace = AppWorkspace.ROUTINE
+                                    currentTab = dest
+                                    scope.launch { drawerState.close() }
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                        contentDescription = null
+                                    )
+                                },
+                                label = { Text(stringResource(dest.labelRes), fontWeight = FontWeight.Bold) },
+                                modifier = Modifier
+                                    .padding(NavigationDrawerItemDefaults.ItemPadding)
+                                    .testTag("drawer_routine_${dest.route}")
+                            )
+                        }
+
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                        Text(
+                            text = "HISAB LEDGER BOOK",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                        LedgerDestination.entries.forEach { dest ->
+                            val selected = workspace == AppWorkspace.LEDGER && ledgerTab == dest
+                            NavigationDrawerItem(
+                                selected = selected,
+                                onClick = {
+                                    workspace = AppWorkspace.LEDGER
+                                    ledgerTab = dest
+                                    scope.launch { drawerState.close() }
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                        contentDescription = null
+                                    )
+                                },
+                                label = { Text(dest.label, fontWeight = FontWeight.Bold) },
+                                badge = if (dest == LedgerDestination.REMINDERS && ledgerState.pendingRemindersCount > 0) {
+                                    { Badge { Text("${ledgerState.pendingRemindersCount}") } }
+                                } else null,
+                                modifier = Modifier
+                                    .padding(NavigationDrawerItemDefaults.ItemPadding)
+                                    .testTag("drawer_ledger_${dest.route}")
+                            )
+                        }
+                    }
+                }
+            }
+        ) {
+            if (workspace == AppWorkspace.LEDGER) {
+                LedgerSuiteShell(
+                    ledgerViewModel = ledgerViewModel,
+                    selectedTab = ledgerTab,
+                    onSelectTab = { ledgerTab = it },
+                    onOpenDrawer = { scope.launch { drawerState.open() } },
+                    onSwitchToRoutine = { workspace = AppWorkspace.ROUTINE }
+                )
+            } else {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val useNavigationRail = maxWidth >= 680.dp
+
+                    Scaffold(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        contentWindowInsets = WindowInsets.safeDrawing,
+                        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                        topBar = {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 1.dp
+                            ) {
+                                Column {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .statusBarsPadding()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            IconButton(
+                                                onClick = { scope.launch { drawerState.open() } },
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .testTag("routine_drawer_button")
+                                            ) {
+                                                Icon(Icons.Default.Menu, contentDescription = "Open side menu")
+                                            }
+                                            Column {
+                                                Text(
+                                                    text = "CADENCE",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                                Text(
+                                                    text = "Daily Rhythm & Focus",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+
+                                        AssistChip(
+                                            onClick = { workspace = AppWorkspace.LEDGER },
+                                            leadingIcon = {
+                                                Icon(
+                                                    Icons.Default.AccountBalanceWallet,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp),
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
+                                            },
+                                            label = { Text("Hisab Book", fontWeight = FontWeight.Bold) },
+                                            modifier = Modifier.testTag("switch_to_ledger_chip")
+                                        )
+                                    }
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                }
+                            }
+                        },
+                        bottomBar = {
+                            if (!useNavigationRail) {
+                                NavigationBar(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    tonalElevation = 3.dp
+                                ) {
+                                    CadenceDestination.entries.forEach { dest ->
+                                        val selected = currentTab == dest
+                                        NavigationBarItem(
+                                            selected = selected,
+                                            onClick = { currentTab = dest },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                    contentDescription = stringResource(dest.labelRes)
+                                                )
+                                            },
+                                            label = { Text(stringResource(dest.labelRes)) },
+                                            modifier = Modifier.testTag("nav_${dest.route}")
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        floatingActionButton = {
+                            if (currentTab == CadenceDestination.TIMELINE) {
+                                ExtendedFloatingActionButton(
+                                    onClick = {
+                                        val nextStart = computeSuggestedStartMinutes(uiState.selectedDayBlocks, uiState.currentMinutesOfDay)
+                                        editorModal = EditorModalState(
+                                            editingBlock = null,
+                                            defaultStartMinutes = nextStart,
+                                            defaultEndMinutes = (nextStart + 60).coerceAtMost(1440)
                                         )
                                     },
-                                    label = { Text(stringResource(dest.labelRes)) },
-                                    modifier = Modifier.testTag("nav_${dest.route}")
+                                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                                    text = { Text(stringResource(R.string.add_block)) },
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.testTag("fab_add_block")
                                 )
                             }
                         }
+                    ) { innerPadding ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding)
+                        ) {
+                            if (useNavigationRail) {
+                                NavigationRail(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.fillMaxHeight()
+                                ) {
+                                    Spacer(modifier = Modifier.size(16.dp))
+                                    CadenceDestination.entries.forEach { dest ->
+                                        val selected = currentTab == dest
+                                        NavigationRailItem(
+                                            selected = selected,
+                                            onClick = { currentTab = dest },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                    contentDescription = stringResource(dest.labelRes)
+                                                )
+                                            },
+                                            label = { Text(stringResource(dest.labelRes)) },
+                                            modifier = Modifier.testTag("rail_${dest.route}")
+                                        )
+                                    }
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                                contentAlignment = Alignment.TopCenter
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .widthIn(max = 760.dp)
+                                        .fillMaxWidth()
+                                ) {
+                                    when (currentTab) {
+                                        CadenceDestination.TIMELINE -> {
+                                            TimelineScreen(
+                                                uiState = uiState,
+                                                onSelectDate = viewModel::selectDate,
+                                                onShiftDate = viewModel::shiftSelectedDate,
+                                                onJumpToToday = viewModel::jumpToToday,
+                                                onOpenNewBlock = { start, end ->
+                                                    val resolvedStart = start ?: computeSuggestedStartMinutes(
+                                                        uiState.selectedDayBlocks,
+                                                        uiState.currentMinutesOfDay
+                                                    )
+                                                    val resolvedEnd = end ?: (resolvedStart + 60).coerceAtMost(1440)
+                                                    editorModal = EditorModalState(
+                                                        editingBlock = null,
+                                                        defaultStartMinutes = resolvedStart,
+                                                        defaultEndMinutes = resolvedEnd
+                                                    )
+                                                },
+                                                onEditBlock = { block ->
+                                                    editorModal = EditorModalState(
+                                                        editingBlock = block,
+                                                        defaultStartMinutes = block.startMinutes,
+                                                        defaultEndMinutes = block.endMinutes
+                                                    )
+                                                },
+                                                onDuplicateBlock = viewModel::duplicateBlock,
+                                                onDeleteBlock = viewModel::deleteBlock,
+                                                onToggleComplete = viewModel::toggleBlockCompletion,
+                                                onOpenFocusTimer = viewModel::openFocusTimer,
+                                                onOpenQuickShift = { showQuickShift = true },
+                                                onOpenSaveTemplate = { showSaveTemplateDialog = true },
+                                                onNavigateToTemplates = { currentTab = CadenceDestination.TEMPLATES },
+                                                onTestVoiceAndSound = {
+                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
+                                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                    }
+                                                    viewModel.testVoiceAndSound()
+                                                }
+                                            )
+                                        }
+
+                                        CadenceDestination.TEMPLATES -> {
+                                            TemplatesScreen(
+                                                uiState = uiState,
+                                                onSaveCurrentDay = viewModel::saveCurrentDayAsTemplate,
+                                                onApplyToDate = viewModel::applyTemplateToDate,
+                                                onApplyToWeekdays = viewModel::applyTemplateToWeekdays,
+                                                onDeleteTemplate = viewModel::deleteTemplate,
+                                                onSwitchToTimeline = { currentTab = CadenceDestination.TIMELINE }
+                                            )
+                                        }
+
+                                        CadenceDestination.ANALYTICS -> {
+                                            AnalyticsScreen(uiState = uiState)
+                                        }
+
+                                        CadenceDestination.SETTINGS -> {
+                                            val availableVoices = remember(uiState.preferences.voiceLanguage, uiState.preferences.preferredVoiceName) {
+                                                viewModel.getAvailableVoices(uiState.preferences.voiceLanguage)
+                                            }
+                                            SettingsScreen(
+                                                uiState = uiState,
+                                                hasNotificationPermission = hasNotifPermission,
+                                                availableVoices = availableVoices,
+                                                onRequestNotificationPermission = {
+                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                    }
+                                                },
+                                                onSetThemeMode = viewModel::setThemeMode,
+                                                onSetUse24HourFormat = viewModel::setUse24HourFormat,
+                                                onSetVoiceLanguage = viewModel::setVoiceLanguage,
+                                                onSetAlertTone = viewModel::setAlertTone,
+                                                onSetGlobalPreAlarmMinutes = viewModel::setGlobalPreAlarmMinutes,
+                                                onSetEnforceGlobalPreAlarm = viewModel::setEnforceGlobalPreAlarm,
+                                                onSetPreferredVoiceName = viewModel::setPreferredVoiceName,
+                                                onTestVoiceAndSound = viewModel::testVoiceAndSound,
+                                                onSaveTag = viewModel::saveTag,
+                                                onDeleteTag = viewModel::deleteTag,
+                                                onExportJsonFile = {
+                                                    val fileName = "cadence_backup_${DateTimeUtils.todayDateKey()}.json"
+                                                    exportJsonLauncher.launch(fileName)
+                                                },
+                                                onImportJsonFile = {
+                                                    importJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                                },
+                                                onGenerateJsonPreview = { viewModel.generateBackupJson() },
+                                                onImportRawJson = viewModel::importBackupJson
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
-                },
-                floatingActionButton = {
-                    if (currentTab == CadenceDestination.TIMELINE) {
-                        ExtendedFloatingActionButton(
-                            onClick = {
-                                val nextStart = computeSuggestedStartMinutes(uiState.selectedDayBlocks, uiState.currentMinutesOfDay)
-                                editorModal = EditorModalState(
-                                    editingBlock = null,
-                                    defaultStartMinutes = nextStart,
-                                    defaultEndMinutes = (nextStart + 60).coerceAtMost(1440)
-                                )
+
+                    // Floating Live Alert Banner Overlay
+                    AnimatedVisibility(
+                        visible = uiState.activeAlertBanner != null,
+                        enter = slideInVertically { -it } + fadeIn(),
+                        exit = slideOutVertically { -it } + fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        uiState.activeAlertBanner?.let { banner ->
+                            FloatingAlertBanner(
+                                banner = banner,
+                                onDismiss = viewModel::dismissAlertBanner
+                            )
+                        }
+                    }
+
+                    // Modal Sheets & Dialogs
+                    editorModal?.let { modal ->
+                        BlockEditorSheet(
+                            initialBlock = modal.editingBlock,
+                            defaultDateKey = uiState.selectedDateKey,
+                            defaultStartMinutes = modal.defaultStartMinutes,
+                            defaultEndMinutes = modal.defaultEndMinutes,
+                            defaultPreAlarmMinutes = uiState.preferences.globalPreAlarmMinutes,
+                            tags = uiState.tags,
+                            use24HourFormat = uiState.preferences.use24HourFormat,
+                            onDismiss = { editorModal = null },
+                            onSave = { block ->
+                                viewModel.saveBlock(block)
+                                editorModal = null
                             },
-                            icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                            text = { Text(stringResource(R.string.add_block)) },
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.testTag("fab_add_block")
+                            onDelete = { block ->
+                                viewModel.deleteBlock(block)
+                                editorModal = null
+                            }
+                        )
+                    }
+
+                    if (showQuickShift) {
+                        QuickShiftSheet(
+                            blocksOnDate = uiState.selectedDayBlocks,
+                            use24HourFormat = uiState.preferences.use24HourFormat,
+                            onDismiss = { showQuickShift = false },
+                            onApplyShift = viewModel::applyQuickShift
+                        )
+                    }
+
+                    if (showSaveTemplateDialog) {
+                        SaveTemplateDialog(
+                            blockCount = uiState.selectedDayBlocks.size,
+                            onDismiss = { showSaveTemplateDialog = false },
+                            onSave = { name, desc, emoji ->
+                                viewModel.saveCurrentDayAsTemplate(name, desc, emoji)
+                                showSaveTemplateDialog = false
+                            }
+                        )
+                    }
+
+                    if (uiState.focusTimer.isOpen) {
+                        FocusTimerSheet(
+                            timerState = uiState.focusTimer,
+                            use24HourFormat = uiState.preferences.use24HourFormat,
+                            onDismiss = viewModel::closeFocusTimer,
+                            onToggleRunning = viewModel::toggleFocusTimerRunning,
+                            onReset = viewModel::resetFocusTimer,
+                            onAddFiveMinutes = { viewModel.extendFocusTimer(5) },
+                            onMarkComplete = viewModel::markFocusBlockComplete
                         )
                     }
                 }
-            ) { innerPadding ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                ) {
-                    if (useNavigationRail) {
-                        NavigationRail(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.fillMaxHeight()
-                        ) {
-                            Spacer(modifier = Modifier.size(16.dp))
-                            CadenceDestination.entries.forEach { dest ->
-                                val selected = currentTab == dest
-                                NavigationRailItem(
-                                    selected = selected,
-                                    onClick = { currentTab = dest },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                            contentDescription = stringResource(dest.labelRes)
-                                        )
-                                    },
-                                    label = { Text(stringResource(dest.labelRes)) },
-                                    modifier = Modifier.testTag("rail_${dest.route}")
-                                )
-                            }
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        contentAlignment = Alignment.TopCenter
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .widthIn(max = 760.dp)
-                                .fillMaxWidth()
-                        ) {
-                            when (currentTab) {
-                                CadenceDestination.TIMELINE -> {
-                                    TimelineScreen(
-                                        uiState = uiState,
-                                        onSelectDate = viewModel::selectDate,
-                                        onShiftDate = viewModel::shiftSelectedDate,
-                                        onJumpToToday = viewModel::jumpToToday,
-                                        onOpenNewBlock = { start, end ->
-                                            val resolvedStart = start ?: computeSuggestedStartMinutes(
-                                                uiState.selectedDayBlocks,
-                                                uiState.currentMinutesOfDay
-                                            )
-                                            val resolvedEnd = end ?: (resolvedStart + 60).coerceAtMost(1440)
-                                            editorModal = EditorModalState(
-                                                editingBlock = null,
-                                                defaultStartMinutes = resolvedStart,
-                                                defaultEndMinutes = resolvedEnd
-                                            )
-                                        },
-                                        onEditBlock = { block ->
-                                            editorModal = EditorModalState(
-                                                editingBlock = block,
-                                                defaultStartMinutes = block.startMinutes,
-                                                defaultEndMinutes = block.endMinutes
-                                            )
-                                        },
-                                        onDuplicateBlock = viewModel::duplicateBlock,
-                                        onDeleteBlock = viewModel::deleteBlock,
-                                        onToggleComplete = viewModel::toggleBlockCompletion,
-                                        onOpenFocusTimer = viewModel::openFocusTimer,
-                                        onOpenQuickShift = { showQuickShift = true },
-                                        onOpenSaveTemplate = { showSaveTemplateDialog = true },
-                                        onNavigateToTemplates = { currentTab = CadenceDestination.TEMPLATES },
-                                        onTestVoiceAndSound = {
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
-                                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                            }
-                                            viewModel.testVoiceAndSound()
-                                        }
-                                    )
-                                }
-
-                                CadenceDestination.TEMPLATES -> {
-                                    TemplatesScreen(
-                                        uiState = uiState,
-                                        onSaveCurrentDay = viewModel::saveCurrentDayAsTemplate,
-                                        onApplyToDate = viewModel::applyTemplateToDate,
-                                        onApplyToWeekdays = viewModel::applyTemplateToWeekdays,
-                                        onDeleteTemplate = viewModel::deleteTemplate,
-                                        onSwitchToTimeline = { currentTab = CadenceDestination.TIMELINE }
-                                    )
-                                }
-
-                                CadenceDestination.ANALYTICS -> {
-                                    AnalyticsScreen(uiState = uiState)
-                                }
-
-                                CadenceDestination.SETTINGS -> {
-                                    val availableVoices = remember(uiState.preferences.voiceLanguage, uiState.preferences.preferredVoiceName) {
-                                        viewModel.getAvailableVoices(uiState.preferences.voiceLanguage)
-                                    }
-                                    SettingsScreen(
-                                        uiState = uiState,
-                                        hasNotificationPermission = hasNotifPermission,
-                                        availableVoices = availableVoices,
-                                        onRequestNotificationPermission = {
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                            }
-                                        },
-                                        onSetThemeMode = viewModel::setThemeMode,
-                                        onSetUse24HourFormat = viewModel::setUse24HourFormat,
-                                        onSetVoiceLanguage = viewModel::setVoiceLanguage,
-                                        onSetAlertTone = viewModel::setAlertTone,
-                                        onSetGlobalPreAlarmMinutes = viewModel::setGlobalPreAlarmMinutes,
-                                        onSetEnforceGlobalPreAlarm = viewModel::setEnforceGlobalPreAlarm,
-                                        onSetPreferredVoiceName = viewModel::setPreferredVoiceName,
-                                        onTestVoiceAndSound = viewModel::testVoiceAndSound,
-                                        onSaveTag = viewModel::saveTag,
-                                        onDeleteTag = viewModel::deleteTag,
-                                        onExportJsonFile = {
-                                            val fileName = "cadence_backup_${DateTimeUtils.todayDateKey()}.json"
-                                            exportJsonLauncher.launch(fileName)
-                                        },
-                                        onImportJsonFile = {
-                                            importJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                                        },
-                                        onGenerateJsonPreview = { viewModel.generateBackupJson() },
-                                        onImportRawJson = viewModel::importBackupJson
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Floating Live Alert Banner Overlay
-            AnimatedVisibility(
-                visible = uiState.activeAlertBanner != null,
-                enter = slideInVertically { -it } + fadeIn(),
-                exit = slideOutVertically { -it } + fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-            ) {
-                uiState.activeAlertBanner?.let { banner ->
-                    FloatingAlertBanner(
-                        banner = banner,
-                        onDismiss = viewModel::dismissAlertBanner
-                    )
-                }
-            }
-
-            // Modal Sheets & Dialogs
-            editorModal?.let { modal ->
-                BlockEditorSheet(
-                    initialBlock = modal.editingBlock,
-                    defaultDateKey = uiState.selectedDateKey,
-                    defaultStartMinutes = modal.defaultStartMinutes,
-                    defaultEndMinutes = modal.defaultEndMinutes,
-                    defaultPreAlarmMinutes = uiState.preferences.globalPreAlarmMinutes,
-                    tags = uiState.tags,
-                    use24HourFormat = uiState.preferences.use24HourFormat,
-                    onDismiss = { editorModal = null },
-                    onSave = { block ->
-                        viewModel.saveBlock(block)
-                        editorModal = null
-                    },
-                    onDelete = { block ->
-                        viewModel.deleteBlock(block)
-                        editorModal = null
-                    }
-                )
-            }
-
-            if (showQuickShift) {
-                QuickShiftSheet(
-                    blocksOnDate = uiState.selectedDayBlocks,
-                    use24HourFormat = uiState.preferences.use24HourFormat,
-                    onDismiss = { showQuickShift = false },
-                    onApplyShift = viewModel::applyQuickShift
-                )
-            }
-
-            if (showSaveTemplateDialog) {
-                SaveTemplateDialog(
-                    blockCount = uiState.selectedDayBlocks.size,
-                    onDismiss = { showSaveTemplateDialog = false },
-                    onSave = { name, desc, emoji ->
-                        viewModel.saveCurrentDayAsTemplate(name, desc, emoji)
-                        showSaveTemplateDialog = false
-                    }
-                )
-            }
-
-            if (uiState.focusTimer.isOpen) {
-                FocusTimerSheet(
-                    timerState = uiState.focusTimer,
-                    use24HourFormat = uiState.preferences.use24HourFormat,
-                    onDismiss = viewModel::closeFocusTimer,
-                    onToggleRunning = viewModel::toggleFocusTimerRunning,
-                    onReset = viewModel::resetFocusTimer,
-                    onAddFiveMinutes = { viewModel.extendFocusTimer(5) },
-                    onMarkComplete = viewModel::markFocusBlockComplete
-                )
             }
         }
     }
