@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -39,7 +40,6 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -103,7 +103,7 @@ fun TimelineScreen(
     onOpenQuickShift: () -> Unit,
     onOpenSaveTemplate: () -> Unit,
     onNavigateToTemplates: () -> Unit,
-    onTestVoiceAndSound: () -> Unit,
+    onOpenAlertCalendar: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isToday = uiState.selectedDateKey == uiState.todayDateKey
@@ -147,14 +147,14 @@ fun TimelineScreen(
                             )
                         }
                         FilledTonalIconButton(
-                            onClick = onTestVoiceAndSound,
+                            onClick = onOpenAlertCalendar,
                             modifier = Modifier
                                 .size(48.dp)
-                                .testTag("quick_test_alert_button")
+                                .testTag("open_alert_calendar_button")
                         ) {
                             Icon(
-                                Icons.Default.VolumeUp,
-                                contentDescription = stringResource(R.string.test_voice_sound),
+                                Icons.Default.CalendarMonth,
+                                contentDescription = "Open Monthly Alert Calendar",
                                 modifier = Modifier.size(22.dp)
                             )
                         }

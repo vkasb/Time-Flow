@@ -24,11 +24,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PlayArrow
@@ -38,6 +40,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +69,8 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.CuratedEmojis
 import com.example.data.DayTemplateUiModel
+import com.example.data.TemplateBlockDto
+import com.example.ui.components.CustomTemplateEditorDialog
 import com.example.ui.theme.MonoTimeStyle
 import com.example.ui.theme.parseHexColor
 import com.example.util.DateTimeUtils
@@ -75,6 +80,7 @@ import com.example.viewmodel.CadenceUiState
 fun TemplatesScreen(
     uiState: CadenceUiState,
     onSaveCurrentDay: (name: String, desc: String, emoji: String) -> Unit,
+    onSaveCustomTemplate: (existingId: String?, name: String, desc: String, emoji: String, blocks: List<TemplateBlockDto>) -> Unit,
     onApplyToDate: (DayTemplateUiModel, String, Boolean) -> Unit,
     onApplyToWeekdays: (DayTemplateUiModel, Set<Int>, String) -> Unit,
     onDeleteTemplate: (DayTemplateUiModel) -> Unit,
@@ -82,6 +88,8 @@ fun TemplatesScreen(
     modifier: Modifier = Modifier
 ) {
     var showSaveDialog by remember { mutableStateOf(false) }
+    var showCreateCustomDialog by remember { mutableStateOf(false) }
+    var editingTemplate by remember { mutableStateOf<DayTemplateUiModel?>(null) }
     var templateToApply by remember { mutableStateOf<DayTemplateUiModel?>(null) }
 
     LazyColumn(
@@ -122,14 +130,13 @@ fun TemplatesScreen(
                                 .fillMaxWidth()
                                 .height(118.dp)
                         )
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column {
                                 Text(
                                     text = DateTimeUtils.formatDateHeader(uiState.selectedDateKey),
                                     style = MaterialTheme.typography.titleMedium
@@ -140,16 +147,36 @@ fun TemplatesScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Button(
-                                onClick = { showSaveDialog = true },
-                                enabled = uiState.selectedDayBlocks.isNotEmpty(),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("templates_save_current_day_button")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(stringResource(R.string.save_current_day), style = MaterialTheme.typography.labelLarge)
+                                Button(
+                                    onClick = {
+                                        editingTemplate = null
+                                        showCreateCustomDialog = true
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("templates_create_custom_button")
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Create Template", maxLines = 1)
+                                }
+                                FilledTonalButton(
+                                    onClick = { showSaveDialog = true },
+                                    enabled = uiState.selectedDayBlocks.isNotEmpty(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("templates_save_current_day_button")
+                                ) {
+                                    Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(stringResource(R.string.save_current_day), maxLines = 1)
+                                }
                             }
                         }
                     }
@@ -165,6 +192,10 @@ fun TemplatesScreen(
                 template = template,
                 use24h = uiState.preferences.use24HourFormat,
                 onApply = { templateToApply = template },
+                onEdit = {
+                    editingTemplate = template
+                    showCreateCustomDialog = true
+                },
                 onDelete = { onDeleteTemplate(template) }
             )
         }
@@ -177,6 +208,22 @@ fun TemplatesScreen(
             onSave = { name, desc, emoji ->
                 onSaveCurrentDay(name, desc, emoji)
                 showSaveDialog = false
+            }
+        )
+    }
+
+    if (showCreateCustomDialog) {
+        CustomTemplateEditorDialog(
+            initialTemplate = editingTemplate,
+            tags = uiState.tags,
+            defaultPreAlarmMinutes = uiState.preferences.globalPreAlarmMinutes,
+            use24HourFormat = uiState.preferences.use24HourFormat,
+            onDismiss = {
+                showCreateCustomDialog = false
+                editingTemplate = null
+            },
+            onSave = { existingId, name, desc, emoji, blocks ->
+                onSaveCustomTemplate(existingId, name, desc, emoji, blocks)
             }
         )
     }
@@ -205,6 +252,7 @@ private fun DayTemplateCard(
     template: DayTemplateUiModel,
     use24h: Boolean,
     onApply: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -238,7 +286,7 @@ private fun DayTemplateCard(
                         modifier = Modifier.size(52.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text(text = template.entity.emoji, fontSize = 26.sp)
+                            Text(text = template.entity.emoji, fontSize = 24.sp)
                         }
                     }
                     Column {
@@ -254,13 +302,23 @@ private fun DayTemplateCard(
                     }
                 }
 
-                IconButton(onClick = onDelete) {
-                    Icon(
-                        Icons.Default.Delete,
-                        contentDescription = "Delete template",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
+                Row {
+                    IconButton(onClick = onEdit) {
+                        Icon(
+                            Icons.Default.Edit,
+                            contentDescription = "Edit template",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(onClick = onDelete) {
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = "Delete template",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
 

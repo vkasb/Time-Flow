@@ -140,6 +140,27 @@ class CadenceRepository(
         )
     }
 
+    suspend fun saveCustomTemplate(
+        existingId: String?,
+        name: String,
+        description: String,
+        emoji: String,
+        blocks: List<TemplateBlockDto>
+    ) {
+        val sorted = blocks.sortedBy { it.startMinutes }
+        val json = encodeTemplateBlocks(sorted)
+        dao.upsertTemplate(
+            DayTemplateEntity(
+                id = existingId ?: UUID.randomUUID().toString(),
+                name = name.trim(),
+                description = description.trim(),
+                emoji = emoji.ifBlank { "📋" },
+                blocksJson = json,
+                createdAt = System.currentTimeMillis()
+            )
+        )
+    }
+
     suspend fun applyTemplateToDate(
         template: DayTemplateUiModel,
         targetDateKey: String,

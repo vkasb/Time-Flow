@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +37,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
@@ -96,6 +104,12 @@ fun SettingsScreen(
     onSetAlertTone: (AlertTone) -> Unit,
     onSetGlobalPreAlarmMinutes: (Int) -> Unit,
     onSetEnforceGlobalPreAlarm: (Boolean) -> Unit,
+    onSetPreAlarmEnabled: (Boolean) -> Unit,
+    onSetChimeEnabled: (Boolean) -> Unit,
+    onSetVoiceAlertEnabled: (Boolean) -> Unit,
+    onSetSystemRingtoneEnabled: (Boolean) -> Unit,
+    onSetSystemRingtoneUri: (String) -> Unit,
+    onSetFlashAlertEnabled: (Boolean) -> Unit,
     onSetPreferredVoiceName: (String) -> Unit,
     onTestVoiceAndSound: () -> Unit,
     onSaveTag: (id: String?, name: String, emoji: String, colorHex: String) -> Unit,
@@ -109,6 +123,24 @@ fun SettingsScreen(
     var editingTag by remember { mutableStateOf<TagEntity?>(null) }
     var showNewTagDialog by remember { mutableStateOf(false) }
     var showJsonModal by remember { mutableStateOf(false) }
+
+    val ringtonePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val uri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            }
+            if (uri != null) {
+                onSetSystemRingtoneUri(uri.toString())
+            } else {
+                onSetSystemRingtoneEnabled(false)
+            }
+        }
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -129,13 +161,153 @@ fun SettingsScreen(
             }
         }
 
-        // 1. Pre-Notification Tone & Global Lead Time Card
+        // 1. Alert Controls, Chime, System Ringtone & Flash Card
         item(key = "pre_alert_tone_card") {
-            SettingsCard(title = "Pre-Notification Tone & Timing") {
+            SettingsCard(title = "Alert, Ringtone & Flash Controls") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = "Chime / Alert Sound", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = "Turn built-in alert chimes ON or OFF",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = uiState.preferences.chimeEnabled,
+                        onCheckedChange = onSetChimeEnabled,
+                        modifier = Modifier.testTag("chime_enabled_switch")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = "Pre-Alarm Lead Time", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = "Ring before each block starts",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = uiState.preferences.preAlarmEnabled,
+                        onCheckedChange = onSetPreAlarmEnabled,
+                        modifier = Modifier.testTag("pre_alarm_enabled_switch")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = "Voice Alert (TTS)", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = "Speak reminders aloud in Hindi or English",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = uiState.preferences.voiceAlertEnabled,
+                        onCheckedChange = onSetVoiceAlertEnabled,
+                        modifier = Modifier.testTag("voice_alert_enabled_switch")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.FlashlightOn,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column {
+                            Text(text = "System Flash Alert", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "Blink phone camera flash when alert rings",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = uiState.preferences.flashAlertEnabled,
+                        onCheckedChange = onSetFlashAlertEnabled,
+                        modifier = Modifier.testTag("flash_alert_enabled_switch")
+                    )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                // System Ringtone Toggle & Picker
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = "Use System Ringtone", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = uiState.preferences.systemRingtoneTitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Switch(
+                        checked = uiState.preferences.systemRingtoneEnabled,
+                        onCheckedChange = onSetSystemRingtoneEnabled,
+                        modifier = Modifier.testTag("system_ringtone_enabled_switch")
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        val existingUri = uiState.preferences.systemRingtoneUri.takeIf { it.isNotBlank() }?.let {
+                            Uri.parse(it)
+                        } ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALL)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Select Alert Ringtone")
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
+                        }
+                        ringtonePickerLauncher.launch(intent)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("pick_system_ringtone_button")
+                ) {
+                    Icon(Icons.Default.MusicNote, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Choose System Ringtone")
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
                 Text(
-                    text = "Select a chime tone that rings clearly before every notification and voice alert.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "Built-in Chime Tone (when System Ringtone is off)",
+                    style = MaterialTheme.typography.labelLarge
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -159,7 +331,7 @@ fun SettingsScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -168,7 +340,7 @@ fun SettingsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text(text = tone.emoji, fontSize = 24.sp)
+                                    Text(text = tone.emoji, fontSize = 22.sp)
                                     Column {
                                         Text(
                                             text = tone.displayName,

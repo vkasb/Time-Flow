@@ -23,6 +23,13 @@ data class UserPreferences(
     val selectedTone: AlertTone = AlertTone.MARIMBA_CHIME,
     val globalPreAlarmMinutes: Int = 5,
     val enforceGlobalPreAlarm: Boolean = true,
+    val preAlarmEnabled: Boolean = true,
+    val chimeEnabled: Boolean = true,
+    val voiceAlertEnabled: Boolean = true,
+    val systemRingtoneEnabled: Boolean = false,
+    val systemRingtoneUri: String = "",
+    val systemRingtoneTitle: String = "Default System Ringtone",
+    val flashAlertEnabled: Boolean = false,
     val preferredVoiceName: String = "",
     val use24HourFormat: Boolean = false,
     val hasSeededDefaults: Boolean = false
@@ -36,6 +43,13 @@ class PreferencesRepository(private val context: Context) {
         val ALERT_TONE = stringPreferencesKey("alert_tone")
         val GLOBAL_PRE_ALARM_MINUTES = intPreferencesKey("global_pre_alarm_minutes")
         val ENFORCE_GLOBAL_PRE_ALARM = booleanPreferencesKey("enforce_global_pre_alarm")
+        val PRE_ALARM_ENABLED = booleanPreferencesKey("pre_alarm_enabled")
+        val CHIME_ENABLED = booleanPreferencesKey("chime_enabled")
+        val VOICE_ALERT_ENABLED = booleanPreferencesKey("voice_alert_enabled")
+        val SYSTEM_RINGTONE_ENABLED = booleanPreferencesKey("system_ringtone_enabled")
+        val SYSTEM_RINGTONE_URI = stringPreferencesKey("system_ringtone_uri")
+        val SYSTEM_RINGTONE_TITLE = stringPreferencesKey("system_ringtone_title")
+        val FLASH_ALERT_ENABLED = booleanPreferencesKey("flash_alert_enabled")
         val PREFERRED_VOICE_NAME = stringPreferencesKey("preferred_voice_name")
         val USE_24_HOUR = booleanPreferencesKey("use_24_hour")
         val HAS_SEEDED_DEFAULTS = booleanPreferencesKey("has_seeded_defaults")
@@ -48,6 +62,13 @@ class PreferencesRepository(private val context: Context) {
         val tone = AlertTone.fromId(prefs[Keys.ALERT_TONE])
         val globalPreAlarm = prefs[Keys.GLOBAL_PRE_ALARM_MINUTES] ?: 5
         val enforceGlobal = prefs[Keys.ENFORCE_GLOBAL_PRE_ALARM] ?: true
+        val preAlarmEnabled = prefs[Keys.PRE_ALARM_ENABLED] ?: true
+        val chimeEnabled = prefs[Keys.CHIME_ENABLED] ?: true
+        val voiceAlertEnabled = prefs[Keys.VOICE_ALERT_ENABLED] ?: true
+        val systemRingtoneEnabled = prefs[Keys.SYSTEM_RINGTONE_ENABLED] ?: false
+        val systemRingtoneUri = prefs[Keys.SYSTEM_RINGTONE_URI] ?: ""
+        val systemRingtoneTitle = prefs[Keys.SYSTEM_RINGTONE_TITLE] ?: "Default System Ringtone"
+        val flashAlertEnabled = prefs[Keys.FLASH_ALERT_ENABLED] ?: false
         val voiceName = prefs[Keys.PREFERRED_VOICE_NAME] ?: ""
         val use24h = prefs[Keys.USE_24_HOUR] ?: false
         val seeded = prefs[Keys.HAS_SEEDED_DEFAULTS] ?: false
@@ -57,6 +78,13 @@ class PreferencesRepository(private val context: Context) {
             selectedTone = tone,
             globalPreAlarmMinutes = globalPreAlarm,
             enforceGlobalPreAlarm = enforceGlobal,
+            preAlarmEnabled = preAlarmEnabled,
+            chimeEnabled = chimeEnabled,
+            voiceAlertEnabled = voiceAlertEnabled,
+            systemRingtoneEnabled = systemRingtoneEnabled,
+            systemRingtoneUri = systemRingtoneUri,
+            systemRingtoneTitle = systemRingtoneTitle,
+            flashAlertEnabled = flashAlertEnabled,
             preferredVoiceName = voiceName,
             use24HourFormat = use24h,
             hasSeededDefaults = seeded
@@ -86,6 +114,34 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setEnforceGlobalPreAlarm(enforce: Boolean) {
         context.cadenceDataStore.edit { it[Keys.ENFORCE_GLOBAL_PRE_ALARM] = enforce }
+    }
+
+    suspend fun setPreAlarmEnabled(enabled: Boolean) {
+        context.cadenceDataStore.edit { it[Keys.PRE_ALARM_ENABLED] = enabled }
+    }
+
+    suspend fun setChimeEnabled(enabled: Boolean) {
+        context.cadenceDataStore.edit { it[Keys.CHIME_ENABLED] = enabled }
+    }
+
+    suspend fun setVoiceAlertEnabled(enabled: Boolean) {
+        context.cadenceDataStore.edit { it[Keys.VOICE_ALERT_ENABLED] = enabled }
+    }
+
+    suspend fun setSystemRingtoneEnabled(enabled: Boolean) {
+        context.cadenceDataStore.edit { it[Keys.SYSTEM_RINGTONE_ENABLED] = enabled }
+    }
+
+    suspend fun setSystemRingtone(uriString: String, title: String) {
+        context.cadenceDataStore.edit {
+            it[Keys.SYSTEM_RINGTONE_URI] = uriString
+            it[Keys.SYSTEM_RINGTONE_TITLE] = title.ifBlank { "Selected System Ringtone" }
+            it[Keys.SYSTEM_RINGTONE_ENABLED] = true
+        }
+    }
+
+    suspend fun setFlashAlertEnabled(enabled: Boolean) {
+        context.cadenceDataStore.edit { it[Keys.FLASH_ALERT_ENABLED] = enabled }
     }
 
     suspend fun setPreferredVoiceName(voiceName: String) {

@@ -5,9 +5,13 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -66,9 +70,8 @@ data class VoiceProfileOption(
 )
 
 /**
- * Fully offline Audio Chime Synthesizer, Haptic Vibrator, System Notification poster,
- * and Human-Like Android Text-to-Speech (English & Hindi) alert engine.
- * Always plays the selected AlertTone cleanly BEFORE speaking and notifying.
+ * Offline Audio Chime Synthesizer, Android System Ringtone Player, Torch Flash Blinker,
+ * Haptic Vibrator, System Notification poster, and Human-Like Text-to-Speech alert engine.
  */
 class AlertEngine(private val context: Context) {
 
@@ -149,6 +152,23 @@ class AlertEngine(private val context: Context) {
         }
     }
 
+    fun getRingtoneTitle(uriString: String): String {
+        if (uriString.isBlank()) return "Default System Ringtone"
+        return try {
+            val uri = Uri.parse(uriString)
+            val ringtone = RingtoneManager.getRingtone(context, uri)
+            ringtone?.getTitle(context)?.takeIf { it.isNotBlank() } ?: "Selected System Ringtone"
+        } catch (_: Exception) {
+            "Selected System Ringtone"
+        }
+    }
+
+    fun previewSystemRingtone(uriString: String) {
+        scope.launch {
+            playSystemRingtoneSync(uriString)
+        }
+    }
+
     fun getRealisticVoicesForLanguage(language: VoiceLanguage): List<VoiceProfileOption> {
         val engine = tts ?: return emptyList()
         if (!isTtsReady) return emptyList()
@@ -192,7 +212,6 @@ class AlertEngine(private val context: Context) {
         if (lower.contains("neural") || lower.contains("wavenet") || lower.contains("natural") || lower.contains("studio")) {
             score += 500
         }
-        // Google TTS natural voices typically contain -x- and regional codes (e.g. hi-in-x-hia-local)
         if (lower.contains("-x-") && lower.contains("local")) score += 250
         if (lower.contains("network")) score -= 50
         if (voice.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) score -= 2000
@@ -232,8 +251,8 @@ class AlertEngine(private val context: Context) {
     }
 
     /**
-     * Fires the chosen pre-notification AlertTone FIRST, then delivers vibration,
-     * notification, and realistic human-like voice announcement cleanly after the chime lead-in.
+     * Fires vibration & optional camera flash blink, plays either the chosen System Ringtone
+     * or built-in Chime BEFORE posting notification & speaking human-like voice alert.
      */
     fun triggerBlockAlert(
         title: String,
@@ -245,7 +264,10 @@ class AlertEngine(private val context: Context) {
         voice: Boolean,
         voiceLanguage: VoiceLanguage,
         alertTone: AlertTone,
-        preferredVoiceName: String? = null
+        preferredVoiceName: String? = null,
+        systemRingtoneEnabled: Boolean = false,
+        systemRingtoneUri: String = "",
+        flashEnabled: Boolean = false
     ) {
         val message = buildAnnouncementText(title, isPreAlarm, preAlarmMinutes, voiceLanguage)
         val notifTitle = if (isPreAlarm) "Upcoming in ${preAlarmMinutes}m" else "Time to Start"
@@ -254,16 +276,20 @@ class AlertEngine(private val context: Context) {
             if (vibrate) {
                 triggerVibration(isPreAlarm = isPreAlarm)
             }
-            // Step 1: Always ring the selected pre-notification tone BEFORE notification/voice
+            if (flashEnabled) {
+                launch { triggerFlashBlink(blinks = if (isPreAlarm) 2 else 3) }
+            }
             if (sound) {
-                playToneSync(tone = alertTone, isPreAlarm = isPreAlarm)
+                if (systemRingtoneEnabled) {
+                    playSystemRingtoneSync(systemRingtoneUri)
+                } else {
+                    playToneSync(tone = alertTone, isPreAlarm = isPreAlarm)
+                }
                 delay(180L)
             }
-            // Step 2: Post system notification
             if (notification) {
                 postNotification(notifTitle, "$title — $message", title.hashCode())
             }
-            // Step 3: Speak realistic human-like announcement
             if (voice) {
                 speak(message, voiceLanguage, preferredVoiceName)
             }
@@ -274,43 +300,111 @@ class AlertEngine(private val context: Context) {
         title: String,
         voiceLanguage: VoiceLanguage,
         alertTone: AlertTone,
-        preferredVoiceName: String? = null
+        preferredVoiceName: String? = null,
+        chimeEnabled: Boolean = true,
+        voiceEnabled: Boolean = true,
+        systemRingtoneEnabled: Boolean = false,
+        systemRingtoneUri: String = "",
+        flashEnabled: Boolean = false
     ) {
         scope.launch {
             triggerVibration(isPreAlarm = false)
-            playToneSync(tone = alertTone, isPreAlarm = false)
-            delay(180L)
-            val spoken = if (voiceLanguage == VoiceLanguage.HI_IN) {
-                "शाबाश! आपका सत्र पूरा हो गया है: $title।"
-            } else {
-                "Nice work! You completed your focus session for $title."
+            if (flashEnabled) {
+                launch { triggerFlashBlink(blinks = 2) }
             }
-            speak(spoken, voiceLanguage, preferredVoiceName)
+            if (systemRingtoneEnabled) {
+                playSystemRingtoneSync(systemRingtoneUri)
+                delay(180L)
+            } else if (chimeEnabled) {
+                playToneSync(tone = alertTone, isPreAlarm = false)
+                delay(180L)
+            }
+            if (voiceEnabled) {
+                val spoken = if (voiceLanguage == VoiceLanguage.HI_IN) {
+                    "शाबाश! आपका सत्र पूरा हो गया है: $title।"
+                } else {
+                    "Nice work! You completed your focus session for $title."
+                }
+                speak(spoken, voiceLanguage, preferredVoiceName)
+            }
         }
     }
 
     fun testVoiceAndSound(
         voiceLanguage: VoiceLanguage,
         alertTone: AlertTone,
-        preferredVoiceName: String? = null
+        preferredVoiceName: String? = null,
+        chimeEnabled: Boolean = true,
+        voiceEnabled: Boolean = true,
+        systemRingtoneEnabled: Boolean = false,
+        systemRingtoneUri: String = "",
+        flashEnabled: Boolean = false
     ) {
         scope.launch {
             triggerVibration(isPreAlarm = false)
-            playToneSync(tone = alertTone, isPreAlarm = false)
-            delay(180L)
+            if (flashEnabled) {
+                launch { triggerFlashBlink(blinks = 3) }
+            }
+            if (systemRingtoneEnabled) {
+                playSystemRingtoneSync(systemRingtoneUri)
+                delay(180L)
+            } else if (chimeEnabled) {
+                playToneSync(tone = alertTone, isPreAlarm = false)
+                delay(180L)
+            }
             val sampleText = if (voiceLanguage == VoiceLanguage.HI_IN) {
                 "नमस्ते! 5 मिनट में आपका अगला काम शुरू होगा: गहरा अध्ययन। अलर्ट और आवाज़ बिल्कुल तैयार हैं।"
             } else {
-                "Hey there, just a quick heads up. In 5 minutes, you have Deep Study. Your chime and voice alerts are ready."
+                "Hey there, just a quick heads up. In 5 minutes, you have Deep Study. Your alerts are ready."
             }
             postNotification("Cadence Alert Ready", sampleText, 99101)
-            speak(sampleText, voiceLanguage, preferredVoiceName)
+            if (voiceEnabled) {
+                speak(sampleText, voiceLanguage, preferredVoiceName)
+            }
         }
     }
 
     fun previewTone(tone: AlertTone) {
         scope.launch {
             playToneSync(tone = tone, isPreAlarm = false)
+        }
+    }
+
+    private suspend fun playSystemRingtoneSync(uriString: String) {
+        try {
+            val uri = if (uriString.isNotBlank()) {
+                Uri.parse(uriString)
+            } else {
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            }
+            val ringtone = RingtoneManager.getRingtone(context, uri) ?: return
+            ringtone.play()
+            delay(2200L)
+            if (ringtone.isPlaying) {
+                ringtone.stop()
+            }
+        } catch (_: Exception) {
+            // Fallback silently if device has no ringtone audio output
+        }
+    }
+
+    suspend fun triggerFlashBlink(blinks: Int = 3) {
+        try {
+            val camManager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return
+            val cameraId = camManager.cameraIdList.firstOrNull { id ->
+                val chars = camManager.getCameraCharacteristics(id)
+                chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            } ?: return
+
+            repeat(blinks) {
+                camManager.setTorchMode(cameraId, true)
+                delay(160L)
+                camManager.setTorchMode(cameraId, false)
+                delay(140L)
+            }
+        } catch (_: Exception) {
+            // Device/emulator does not support torch or flash is busy
         }
     }
 
@@ -340,7 +434,6 @@ class AlertEngine(private val context: Context) {
         if (!isTtsReady) return
         try {
             selectBestHumanVoice(engine, language, preferredVoiceName)
-            // Warm, natural conversational pacing
             engine.setPitch(1.02f)
             engine.setSpeechRate(0.92f)
             engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "cadence_${System.currentTimeMillis()}")
@@ -349,10 +442,6 @@ class AlertEngine(private val context: Context) {
         }
     }
 
-    /**
-     * Synthesizes rich multi-harmonic chimes directly into PCM memory via AudioTrack.
-     * Suspends until the core chime ring completes so voice always follows cleanly.
-     */
     private suspend fun playToneSync(tone: AlertTone, isPreAlarm: Boolean) {
         try {
             val (notesHz, noteSpacingSec, decayRate) = when (tone) {
@@ -434,7 +523,6 @@ class AlertEngine(private val context: Context) {
             track.play()
             val chimeWaitMs = ((notesHz.size * noteSpacingSec + 0.22) * 1000).toLong()
             delay(chimeWaitMs)
-            // Keep releasing cleanly after tail finishes
             scope.launch {
                 delay(350L)
                 try {

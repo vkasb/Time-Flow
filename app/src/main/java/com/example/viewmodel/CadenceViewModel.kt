@@ -13,6 +13,7 @@ import com.example.data.PreferencesRepository
 import com.example.data.RepeatType
 import com.example.data.ShiftScope
 import com.example.data.TagEntity
+import com.example.data.TemplateBlockDto
 import com.example.data.TimeBlockEntity
 import com.example.data.TimelineItem
 import com.example.data.UserPreferences
@@ -60,6 +61,7 @@ data class CadenceUiState(
     val todayDateKey: String = DateTimeUtils.todayDateKey(),
     val currentMinutesOfDay: Int = DateTimeUtils.currentMinutesOfDay(),
     val tags: List<TagEntity> = emptyList(),
+    val allBlocks: List<TimeBlockEntity> = emptyList(),
     val todayBlocks: List<TimeBlockEntity> = emptyList(),
     val selectedDayBlocks: List<TimeBlockEntity> = emptyList(),
     val timelineItems: List<TimelineItem> = emptyList(),
@@ -167,6 +169,7 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
             todayDateKey = todayKey,
             currentMinutesOfDay = nowMins,
             tags = core.tags,
+            allBlocks = core.blocks,
             todayBlocks = todayBlocks,
             selectedDayBlocks = selectedBlocks,
             timelineItems = timelineItems,
@@ -230,7 +233,12 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
                 title = finishedBlock.title,
                 voiceLanguage = prefs.voiceLanguage,
                 alertTone = prefs.selectedTone,
-                preferredVoiceName = prefs.preferredVoiceName
+                preferredVoiceName = prefs.preferredVoiceName,
+                chimeEnabled = prefs.chimeEnabled,
+                voiceEnabled = prefs.voiceAlertEnabled,
+                systemRingtoneEnabled = prefs.systemRingtoneEnabled,
+                systemRingtoneUri = prefs.systemRingtoneUri,
+                flashEnabled = prefs.flashAlertEnabled
             )
             _activeAlertBanner.value = ActiveAlertBanner(
                 id = "focus_done_${System.currentTimeMillis()}",
@@ -253,13 +261,15 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
         todayBlocks.forEach { block ->
             if (!block.reminderEnabled) return@forEach
 
-            val effectivePreAlarm = if (prefs.enforceGlobalPreAlarm && prefs.globalPreAlarmMinutes > 0) {
+            val effectivePreAlarm = if (!prefs.preAlarmEnabled) {
+                0
+            } else if (prefs.enforceGlobalPreAlarm && prefs.globalPreAlarmMinutes > 0) {
                 prefs.globalPreAlarmMinutes
             } else {
                 block.preAlarmMinutes
             }
 
-            // Pre-alarm check (rings selected tone BEFORE notification & voice)
+            // Pre-alarm check (rings selected tone/ringtone BEFORE notification & voice)
             if (effectivePreAlarm > 0) {
                 val preMinute = block.startMinutes - effectivePreAlarm
                 if (preMinute >= 0 && nowMins == preMinute) {
@@ -272,13 +282,16 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
                             title = block.title,
                             isPreAlarm = true,
                             preAlarmMinutes = effectivePreAlarm,
-                            sound = block.alertSound,
+                            sound = block.alertSound && (prefs.chimeEnabled || prefs.systemRingtoneEnabled),
                             vibrate = block.alertVibrate,
                             notification = block.alertNotification,
-                            voice = block.alertVoice,
+                            voice = block.alertVoice && prefs.voiceAlertEnabled,
                             voiceLanguage = voiceLang,
                             alertTone = tone,
-                            preferredVoiceName = voiceName
+                            preferredVoiceName = voiceName,
+                            systemRingtoneEnabled = prefs.systemRingtoneEnabled,
+                            systemRingtoneUri = prefs.systemRingtoneUri,
+                            flashEnabled = prefs.flashAlertEnabled
                         )
                         _activeAlertBanner.value = ActiveAlertBanner(
                             id = key,
@@ -302,13 +315,16 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
                         title = block.title,
                         isPreAlarm = false,
                         preAlarmMinutes = 0,
-                        sound = block.alertSound,
+                        sound = block.alertSound && (prefs.chimeEnabled || prefs.systemRingtoneEnabled),
                         vibrate = block.alertVibrate,
                         notification = block.alertNotification,
-                        voice = block.alertVoice,
+                        voice = block.alertVoice && prefs.voiceAlertEnabled,
                         voiceLanguage = voiceLang,
                         alertTone = tone,
-                        preferredVoiceName = voiceName
+                        preferredVoiceName = voiceName,
+                        systemRingtoneEnabled = prefs.systemRingtoneEnabled,
+                        systemRingtoneUri = prefs.systemRingtoneUri,
+                        flashEnabled = prefs.flashAlertEnabled
                     )
                     _activeAlertBanner.value = ActiveAlertBanner(
                         id = key,
@@ -320,6 +336,10 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
         }
+    }
+
+    fun blocksForDate(dateKey: String): List<TimeBlockEntity> {
+        return repository.blocksForDate(uiState.value.allBlocks, dateKey)
     }
 
     // --- Date Navigation ---
@@ -408,6 +428,23 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             repository.saveDayAsTemplate(name, description, emoji, blocks)
+            showMessage("Saved template \"$name\" (${blocks.size} blocks)")
+        }
+    }
+
+    fun saveCustomTemplate(
+        existingId: String?,
+        name: String,
+        description: String,
+        emoji: String,
+        blocks: List<TemplateBlockDto>
+    ) {
+        if (name.isBlank() || blocks.isEmpty()) {
+            showMessage("Enter a template name and at least one block.")
+            return
+        }
+        viewModelScope.launch {
+            repository.saveCustomTemplate(existingId, name, description, emoji, blocks)
             showMessage("Saved template \"$name\" (${blocks.size} blocks)")
         }
     }
@@ -576,6 +613,50 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun setPreAlarmEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setPreAlarmEnabled(enabled)
+            showMessage(if (enabled) "Pre-alarm timing enabled" else "Pre-alarm timing turned off")
+        }
+    }
+
+    fun setChimeEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setChimeEnabled(enabled)
+            showMessage(if (enabled) "Chime sound enabled" else "Chime sound turned off")
+        }
+    }
+
+    fun setVoiceAlertEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setVoiceAlertEnabled(enabled)
+            showMessage(if (enabled) "Voice alerts enabled" else "Voice alerts turned off")
+        }
+    }
+
+    fun setSystemRingtoneEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setSystemRingtoneEnabled(enabled)
+            showMessage(if (enabled) "System ringtone enabled" else "System ringtone turned off")
+        }
+    }
+
+    fun setSystemRingtone(uriString: String) {
+        viewModelScope.launch {
+            val title = alertEngine.getRingtoneTitle(uriString)
+            preferencesRepository.setSystemRingtone(uriString, title)
+            alertEngine.previewSystemRingtone(uriString)
+            showMessage("Ringtone set: $title")
+        }
+    }
+
+    fun setFlashAlertEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setFlashAlertEnabled(enabled)
+            showMessage(if (enabled) "Camera flash alert enabled" else "Camera flash alert turned off")
+        }
+    }
+
     fun setPreferredVoiceName(voiceName: String) {
         viewModelScope.launch {
             preferencesRepository.setPreferredVoiceName(voiceName)
@@ -598,12 +679,17 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
         alertEngine.testVoiceAndSound(
             voiceLanguage = prefs.voiceLanguage,
             alertTone = prefs.selectedTone,
-            preferredVoiceName = prefs.preferredVoiceName
+            preferredVoiceName = prefs.preferredVoiceName,
+            chimeEnabled = prefs.chimeEnabled,
+            voiceEnabled = prefs.voiceAlertEnabled,
+            systemRingtoneEnabled = prefs.systemRingtoneEnabled,
+            systemRingtoneUri = prefs.systemRingtoneUri,
+            flashEnabled = prefs.flashAlertEnabled
         )
         val preview = alertEngine.buildAnnouncementText("Deep Study", isPreAlarm = true, prefs.globalPreAlarmMinutes.coerceAtLeast(5), prefs.voiceLanguage)
         _activeAlertBanner.value = ActiveAlertBanner(
             id = "test_${System.currentTimeMillis()}",
-            title = "${prefs.selectedTone.emoji} ${prefs.selectedTone.displayName} + ${prefs.voiceLanguage.displayName}",
+            title = "${prefs.selectedTone.emoji} ${if (prefs.systemRingtoneEnabled) prefs.systemRingtoneTitle else prefs.selectedTone.displayName}",
             message = preview,
             emoji = "🔔",
             isPreAlarm = true

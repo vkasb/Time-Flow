@@ -193,7 +193,7 @@ private fun StandardCalculatorSection(
                 Text(
                     text = expression.ifBlank { "0" },
                     fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 22.sp,
+                    fontSize = 18.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.End,
                     modifier = Modifier.fillMaxWidth()
@@ -202,7 +202,7 @@ private fun StandardCalculatorSection(
                     text = "= ${CurrencyUtils.formatRupees(displayNumber)}",
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 34.sp,
+                    fontSize = 28.sp,
                     color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.End,
                     modifier = Modifier

@@ -206,17 +206,17 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                                 title = reminder.title,
                                 isPreAlarm = false,
                                 preAlarmMinutes = 0,
-                                sound = true,
+                                sound = prefs.chimeEnabled || prefs.systemRingtoneEnabled,
                                 vibrate = true,
                                 notification = true,
-                                voice = reminder.alertVoice,
+                                voice = reminder.alertVoice && prefs.voiceAlertEnabled,
                                 voiceLanguage = prefs.voiceLanguage,
                                 alertTone = prefs.selectedTone,
-                                preferredVoiceName = prefs.preferredVoiceName
+                                preferredVoiceName = prefs.preferredVoiceName,
+                                systemRingtoneEnabled = prefs.systemRingtoneEnabled,
+                                systemRingtoneUri = prefs.systemRingtoneUri,
+                                flashEnabled = prefs.flashAlertEnabled
                             )
-                            if (reminder.alertVoice) {
-                                alertEngine.speak(spoken, prefs.voiceLanguage, prefs.preferredVoiceName)
-                            }
                             _activeReminderBanner.value = ActiveAlertBanner(
                                 id = fireKey,
                                 title = "Payment Reminder",

@@ -85,6 +85,7 @@ import com.example.R
 import com.example.data.TimeBlockEntity
 import com.example.ui.components.BlockEditorSheet
 import com.example.ui.components.FocusTimerSheet
+import com.example.ui.components.MonthlyAlertCalendarDialog
 import com.example.ui.components.QuickShiftSheet
 import com.example.ui.ledger.LedgerDestination
 import com.example.ui.ledger.LedgerSuiteShell
@@ -145,6 +146,7 @@ fun CadenceApp(
     var editorModal by remember { mutableStateOf<EditorModalState?>(null) }
     var showQuickShift by remember { mutableStateOf(false) }
     var showSaveTemplateDialog by remember { mutableStateOf(false) }
+    var showAlertCalendar by remember { mutableStateOf(false) }
     var hasNotifPermission by remember { mutableStateOf(viewModel.alertEngine.hasNotificationPermission()) }
 
     BackHandler(enabled = drawerState.isOpen) {
@@ -513,12 +515,7 @@ fun CadenceApp(
                                                 onOpenQuickShift = { showQuickShift = true },
                                                 onOpenSaveTemplate = { showSaveTemplateDialog = true },
                                                 onNavigateToTemplates = { currentTab = CadenceDestination.TEMPLATES },
-                                                onTestVoiceAndSound = {
-                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
-                                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                                    }
-                                                    viewModel.testVoiceAndSound()
-                                                }
+                                                onOpenAlertCalendar = { showAlertCalendar = true }
                                             )
                                         }
 
@@ -526,6 +523,7 @@ fun CadenceApp(
                                             TemplatesScreen(
                                                 uiState = uiState,
                                                 onSaveCurrentDay = viewModel::saveCurrentDayAsTemplate,
+                                                onSaveCustomTemplate = viewModel::saveCustomTemplate,
                                                 onApplyToDate = viewModel::applyTemplateToDate,
                                                 onApplyToWeekdays = viewModel::applyTemplateToWeekdays,
                                                 onDeleteTemplate = viewModel::deleteTemplate,
@@ -556,8 +554,19 @@ fun CadenceApp(
                                                 onSetAlertTone = viewModel::setAlertTone,
                                                 onSetGlobalPreAlarmMinutes = viewModel::setGlobalPreAlarmMinutes,
                                                 onSetEnforceGlobalPreAlarm = viewModel::setEnforceGlobalPreAlarm,
+                                                onSetPreAlarmEnabled = viewModel::setPreAlarmEnabled,
+                                                onSetChimeEnabled = viewModel::setChimeEnabled,
+                                                onSetVoiceAlertEnabled = viewModel::setVoiceAlertEnabled,
+                                                onSetSystemRingtoneEnabled = viewModel::setSystemRingtoneEnabled,
+                                                onSetSystemRingtoneUri = viewModel::setSystemRingtone,
+                                                onSetFlashAlertEnabled = viewModel::setFlashAlertEnabled,
                                                 onSetPreferredVoiceName = viewModel::setPreferredVoiceName,
-                                                onTestVoiceAndSound = viewModel::testVoiceAndSound,
+                                                onTestVoiceAndSound = {
+                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
+                                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                    }
+                                                    viewModel.testVoiceAndSound()
+                                                },
                                                 onSaveTag = viewModel::saveTag,
                                                 onDeleteTag = viewModel::deleteTag,
                                                 onExportJsonFile = {
@@ -646,6 +655,32 @@ fun CadenceApp(
                             onReset = viewModel::resetFocusTimer,
                             onAddFiveMinutes = { viewModel.extendFocusTimer(5) },
                             onMarkComplete = viewModel::markFocusBlockComplete
+                        )
+                    }
+
+                    if (showAlertCalendar) {
+                        MonthlyAlertCalendarDialog(
+                            initialDateKey = uiState.selectedDateKey,
+                            todayDateKey = uiState.todayDateKey,
+                            use24HourFormat = uiState.preferences.use24HourFormat,
+                            blocksForDateProvider = viewModel::blocksForDate,
+                            ledgerReminders = ledgerState.reminders,
+                            onDismiss = { showAlertCalendar = false },
+                            onJumpToDate = { dateKey ->
+                                viewModel.selectDate(dateKey)
+                            },
+                            onOpenBlockOnDate = { dateKey, block ->
+                                viewModel.selectDate(dateKey)
+                                editorModal = EditorModalState(
+                                    editingBlock = block,
+                                    defaultStartMinutes = block.startMinutes,
+                                    defaultEndMinutes = block.endMinutes
+                                )
+                            },
+                            onOpenLedgerReminders = {
+                                workspace = AppWorkspace.LEDGER
+                                ledgerTab = LedgerDestination.REMINDERS
+                            }
                         )
                     }
                 }
