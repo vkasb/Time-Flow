@@ -3,18 +3,15 @@ package com.example.ui.screens
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -40,17 +38,16 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material3.AssistChip
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -66,13 +63,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -104,389 +97,230 @@ fun TimelineScreen(
     onOpenSaveTemplate: () -> Unit,
     onNavigateToTemplates: () -> Unit,
     onOpenAlertCalendar: () -> Unit,
+    onOpenLedger: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isToday = uiState.selectedDateKey == uiState.todayDateKey
     val use24h = uiState.preferences.use24HourFormat
-    val dateStrip = remember(uiState.selectedDateKey) {
-        DateTimeUtils.dateStripKeys(uiState.selectedDateKey)
-    }
+    val dayTitle = DateTimeUtils.formatFriendlyDayTitle(uiState.selectedDateKey, uiState.todayDateKey)
+    var overflowExpanded by remember { mutableStateOf(false) }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 104.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
     ) {
-        // Bold Clean Top Header
-        item(key = "header") {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isToday) "TODAY'S RHYTHM" else "SCHEDULE",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = DateTimeUtils.formatDateHeader(uiState.selectedDateKey),
-                            style = MaterialTheme.typography.displayMedium,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (!isToday) {
-                            AssistChip(
-                                onClick = onJumpToToday,
-                                label = { Text(stringResource(R.string.jump_to_today), style = MaterialTheme.typography.labelLarge) },
-                                modifier = Modifier.testTag("jump_today_button")
-                            )
-                        }
-                        FilledTonalIconButton(
-                            onClick = onOpenAlertCalendar,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("open_alert_calendar_button")
-                        ) {
-                            Icon(
-                                Icons.Default.CalendarMonth,
-                                contentDescription = "Open Monthly Alert Calendar",
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                }
-
-                // 7-Day Date Strip (bold & spacious)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    IconButton(
-                        onClick = { onShiftDate(-7) },
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(Icons.Default.ChevronLeft, contentDescription = "Previous week")
-                    }
-
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        dateStrip.forEach { dk ->
-                            val isSelected = dk == uiState.selectedDateKey
-                            val isCurrentDay = dk == uiState.todayDateKey
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = when {
-                                    isSelected -> MaterialTheme.colorScheme.primary
-                                    isCurrentDay -> MaterialTheme.colorScheme.primaryContainer
-                                    else -> MaterialTheme.colorScheme.surface
-                                },
-                                tonalElevation = if (isSelected) 0.dp else 1.dp,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable { onSelectDate(dk) }
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(vertical = 10.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Text(
-                                        text = DateTimeUtils.formatShortWeekday(dk).take(2).uppercase(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = when {
-                                            isSelected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
-                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                        }
-                                    )
-                                    Text(
-                                        text = DateTimeUtils.formatDayNumber(dk),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = when {
-                                            isSelected -> MaterialTheme.colorScheme.onPrimary
-                                            isCurrentDay -> MaterialTheme.colorScheme.onPrimaryContainer
-                                            else -> MaterialTheme.colorScheme.onSurface
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    IconButton(
-                        onClick = { onShiftDate(7) },
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(Icons.Default.ChevronRight, contentDescription = "Next week")
-                    }
-                }
-
-                // Clean Quick Action Bar
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    FilledTonalButton(
-                        onClick = onOpenQuickShift,
-                        enabled = uiState.selectedDayBlocks.isNotEmpty(),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("open_shift_button")
-                    ) {
-                        Icon(Icons.Default.FastForward, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.shift_schedule), style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                    }
-
-                    FilledTonalButton(
-                        onClick = onOpenSaveTemplate,
-                        enabled = uiState.selectedDayBlocks.isNotEmpty(),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("save_day_template_button")
-                    ) {
-                        Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.save_as_template), style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                    }
-                }
-            }
-        }
-
-        // Bold Live Hero Card
-        if (uiState.selectedDayBlocks.isNotEmpty()) {
-            item(key = "hero_status") {
-                DayStatusHeroCard(
-                    uiState = uiState,
-                    use24h = use24h,
-                    onOpenFocusTimer = onOpenFocusTimer
-                )
-            }
-        }
-
-        // Timeline Items or Empty State
-        if (uiState.timelineItems.isEmpty()) {
-            item(key = "empty_state") {
-                EmptyTimelineCard(
-                    onAddBlock = { onOpenNewBlock(null, null) },
-                    onBrowseTemplates = onNavigateToTemplates
-                )
-            }
-        } else {
-            items(
-                items = uiState.timelineItems,
-                key = { item ->
-                    when (item) {
-                        is TimelineItem.BlockItem -> "block_${item.block.id}"
-                        is TimelineItem.FreeGapItem -> "gap_${item.startMinutes}_${item.endMinutes}"
-                    }
-                }
-            ) { item ->
-                when (item) {
-                    is TimelineItem.BlockItem -> {
-                        TimelineBlockRow(
-                            item = item,
-                            use24h = use24h,
-                            onEdit = { onEditBlock(item.block) },
-                            onDuplicate = { onDuplicateBlock(item.block) },
-                            onDelete = { onDeleteBlock(item.block) },
-                            onToggleComplete = { onToggleComplete(item) },
-                            onOpenFocus = { onOpenFocusTimer(item.block) }
-                        )
-                    }
-                    is TimelineItem.FreeGapItem -> {
-                        FreeTimeGapRow(
-                            gap = item,
-                            onFillGap = { onOpenNewBlock(item.startMinutes, item.endMinutes) }
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DayStatusHeroCard(
-    uiState: CadenceUiState,
-    use24h: Boolean,
-    onOpenFocusTimer: (TimeBlockEntity) -> Unit
-) {
-    val active = uiState.activeBlock
-    val upcoming = uiState.upcomingBlock
-
-    val accentColor = when {
-        active != null -> parseHexColor(active.block.colorHex, MaterialTheme.colorScheme.primary)
-        upcoming != null -> parseHexColor(upcoming.block.colorHex, MaterialTheme.colorScheme.secondary)
-        else -> MaterialTheme.colorScheme.primary
-    }
-
-    Card(
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Box(
+        // Top Header (matches Reference Screenshot 4 — no side menu)
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            accentColor.copy(alpha = 0.14f),
-                            MaterialTheme.colorScheme.surface
-                        )
-                    )
-                )
-                .padding(18.dp)
+                .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                when {
-                    active != null -> {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(12.dp)
-                                        .clip(CircleShape)
-                                        .background(accentColor)
-                                )
-                                Text(
-                                    text = stringResource(R.string.active_now),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = accentColor
-                                )
-                            }
-                            Text(
-                                text = "${DateTimeUtils.formatCountdown(active.remainingSeconds)} left",
-                                style = MonoTimeStyle,
-                                color = accentColor
-                            )
-                        }
+            Text(
+                text = dayTitle,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = "${active.block.emoji} ${active.block.title}",
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${DateTimeUtils.formatMinutesOfDay(active.block.startMinutes, use24h)} – ${DateTimeUtils.formatMinutesOfDay(active.block.endMinutes, use24h)}",
-                                    style = MonoTimeStyle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Button(
-                                onClick = { onOpenFocusTimer(active.block) },
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("hero_focus_button")
-                            ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(stringResource(R.string.focus_timer_action), style = MaterialTheme.typography.labelLarge)
-                            }
-                        }
-
-                        LiveCountdownSlider(
-                            progressFraction = active.progressFraction,
-                            remainingSeconds = active.remainingSeconds,
-                            accentColor = accentColor,
-                            modifier = Modifier.testTag("hero_live_slider")
-                        )
-                    }
-
-                    upcoming != null -> {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = stringResource(R.string.up_next),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = accentColor
-                                )
-                                Text(
-                                    text = "${upcoming.block.emoji} ${upcoming.block.title}",
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val minsUntil = (upcoming.block.startMinutes - uiState.currentMinutesOfDay).coerceAtLeast(0)
-                                Text(
-                                    text = "In ${DateTimeUtils.formatDuration(minsUntil)} · ${DateTimeUtils.formatMinutesOfDay(upcoming.block.startMinutes, use24h)}",
-                                    style = MonoTimeStyle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            FilledTonalIconButton(
-                                onClick = { onOpenFocusTimer(upcoming.block) },
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = "Start focus timer")
-                            }
-                        }
-                    }
-
-                    else -> {
-                        Text(
-                            text = "${uiState.selectedDayBlocks.size} Blocks Planned",
-                            style = MaterialTheme.typography.headlineSmall
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!isToday) {
+                    IconButton(
+                        onClick = onJumpToToday,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .testTag("jump_today_button")
+                    ) {
+                        Icon(
+                            Icons.Default.Today,
+                            contentDescription = "Jump to today",
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
 
-                // Clean Spacious Summary Metrics
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                IconButton(
+                    onClick = onOpenLedger,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .testTag("schedule_open_ledger_button")
                 ) {
-                    MetricPill(
-                        label = "Busy",
-                        value = DateTimeUtils.formatDuration(uiState.selectedDayScheduledMinutes),
-                        modifier = Modifier.weight(1f)
+                    Icon(
+                        Icons.Default.AccountBalanceWallet,
+                        contentDescription = "Open Hisab Book",
+                        tint = MaterialTheme.colorScheme.primary
                     )
-                    MetricPill(
-                        label = "Free",
-                        value = DateTimeUtils.formatDuration(uiState.selectedDayFreeMinutes),
-                        modifier = Modifier.weight(1f)
+                }
+
+                IconButton(
+                    onClick = onOpenAlertCalendar,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .testTag("open_alert_calendar_button")
+                ) {
+                    Icon(
+                        Icons.Default.CalendarMonth,
+                        contentDescription = "Open Monthly Alert Calendar",
+                        tint = MaterialTheme.colorScheme.secondary
                     )
-                    MetricPill(
-                        label = "Done",
-                        value = "${uiState.selectedDayCompletedCount}/${uiState.selectedDayBlocks.size}",
-                        modifier = Modifier.weight(1f)
+                }
+
+                Box {
+                    IconButton(
+                        onClick = { overflowExpanded = true },
+                        modifier = Modifier
+                            .size(44.dp)
+                            .testTag("schedule_overflow_button")
+                    ) {
+                        Icon(
+                            Icons.Default.MoreVert,
+                            contentDescription = "Schedule options",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = overflowExpanded,
+                        onDismissRequest = { overflowExpanded = false }
+                    ) {
+                        if (uiState.selectedDayBlocks.isNotEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text("Quick Shift Blocks") },
+                                leadingIcon = { Icon(Icons.Default.FastForward, contentDescription = null) },
+                                onClick = {
+                                    overflowExpanded = false
+                                    onOpenQuickShift()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Save Day as Template") },
+                                leadingIcon = { Icon(Icons.Default.BookmarkAdd, contentDescription = null) },
+                                onClick = {
+                                    overflowExpanded = false
+                                    onOpenSaveTemplate()
+                                }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Hisab Ledger Book") },
+                            leadingIcon = { Icon(Icons.Default.AccountBalanceWallet, contentDescription = null) },
+                            onClick = {
+                                overflowExpanded = false
+                                onOpenLedger()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Settings") },
+                            leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                            onClick = {
+                                overflowExpanded = false
+                                onOpenSettings()
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Centered Date Navigation Pill: <  [ Sat, 28 Nov 2026 ]  >
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = { onShiftDate(-1) },
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("prev_day_button")
+            ) {
+                Icon(
+                    Icons.Default.ChevronLeft,
+                    contentDescription = "Previous day",
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 1.dp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                    .clickable(onClick = onOpenAlertCalendar)
+                    .testTag("date_pill_calendar_trigger")
+            ) {
+                Text(
+                    text = DateTimeUtils.formatShortDateWithYear(uiState.selectedDateKey),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp)
+                )
+            }
+
+            IconButton(
+                onClick = { onShiftDate(1) },
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("next_day_button")
+            ) {
+                Icon(
+                    Icons.Default.ChevronRight,
+                    contentDescription = "Next day",
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+
+        // Timeline Scroll List
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (uiState.timelineItems.isEmpty()) {
+                item(key = "empty_state") {
+                    EmptyScheduleCard(
+                        onAddBlock = { onOpenNewBlock(null, null) },
+                        onBrowseTemplates = onNavigateToTemplates
                     )
+                }
+            } else {
+                items(
+                    items = uiState.timelineItems,
+                    key = { item ->
+                        when (item) {
+                            is TimelineItem.BlockItem -> "block_${item.block.id}"
+                            is TimelineItem.FreeGapItem -> "gap_${item.startMinutes}_${item.endMinutes}"
+                        }
+                    }
+                ) { item ->
+                    when (item) {
+                        is TimelineItem.BlockItem -> {
+                            ScheduleBlockRow(
+                                item = item,
+                                use24h = use24h,
+                                onEdit = { onEditBlock(item.block) },
+                                onDuplicate = { onDuplicateBlock(item.block) },
+                                onDelete = { onDeleteBlock(item.block) },
+                                onToggleComplete = { onToggleComplete(item) },
+                                onOpenFocus = { onOpenFocusTimer(item.block) }
+                            )
+                        }
+                        is TimelineItem.FreeGapItem -> {
+                            ScheduleFreeGapRow(
+                                gap = item,
+                                use24h = use24h,
+                                onFillGap = { onOpenNewBlock(item.startMinutes, item.endMinutes) }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -494,38 +328,7 @@ private fun DayStatusHeroCard(
 }
 
 @Composable
-private fun MetricPill(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-private fun TimelineBlockRow(
+private fun ScheduleBlockRow(
     item: TimelineItem.BlockItem,
     use24h: Boolean,
     onEdit: () -> Unit,
@@ -535,9 +338,10 @@ private fun TimelineBlockRow(
     onOpenFocus: () -> Unit
 ) {
     val block = item.block
-    val blockColor = parseHexColor(block.colorHex, MaterialTheme.colorScheme.primary)
+    val pillColor = parseHexColor(item.tag?.colorHex ?: block.colorHex, MaterialTheme.colorScheme.primary)
+    val pillEmoji = item.tag?.emoji ?: block.emoji
+    val pillName = item.tag?.name ?: block.title
     val isActive = item.status == BlockStatus.ACTIVE
-    val isUpcoming = item.status == BlockStatus.UPCOMING
     var menuExpanded by remember { mutableStateOf(false) }
 
     Row(
@@ -545,232 +349,197 @@ private fun TimelineBlockRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.Top
     ) {
-        // Wider Bold Time Rail
-        Column(
+        // Left Time Label matching Reference Screenshot 4
+        Text(
+            text = DateTimeUtils.formatMinutesOfDay(block.startMinutes, use24h).lowercase(),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (isActive) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
             modifier = Modifier
-                .width(74.dp)
-                .padding(top = 10.dp),
-            horizontalAlignment = Alignment.End
-        ) {
-            Text(
-                text = DateTimeUtils.formatMinutesOfDay(block.startMinutes, use24h),
-                style = MonoTimeStyle.copy(fontSize = 14.sp),
-                color = if (isActive) blockColor else MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = DateTimeUtils.formatDuration(block.durationMinutes),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+                .width(64.dp)
+                .padding(top = 8.dp)
+        )
 
-        // Clean Bold Block Card
+        // Pure White Rounded Card matching Reference Screenshot 4
         Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = if (isActive) {
-                    blockColor.copy(alpha = 0.09f)
-                } else {
-                    MaterialTheme.colorScheme.surface
-                }
-            ),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             elevation = CardDefaults.cardElevation(defaultElevation = if (isActive) 3.dp else 1.dp),
             modifier = Modifier
                 .weight(1f)
                 .border(
-                    width = if (isActive) 2.dp else 1.dp,
-                    color = if (isActive) blockColor else MaterialTheme.colorScheme.outlineVariant,
-                    shape = RoundedCornerShape(20.dp)
+                    width = if (isActive) 1.5.dp else 1.dp,
+                    color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(16.dp)
                 )
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .clickable(onClick = onEdit)
                 .testTag("timeline_block_card_${block.id}")
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(IntrinsicSize.Min)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // Bold left accent strip stretching cleanly to card height
-                Box(
-                    modifier = Modifier
-                        .width(8.dp)
-                        .fillMaxHeight()
-                        .background(blockColor)
-                )
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Clean Tag + Status + Actions Row
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
+                        // Colored Activity Pill Badge
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = pillColor
                         ) {
-                            if (isActive) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = blockColor
-                                ) {
-                                    Text(
-                                        text = "LIVE",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
-                            } else if (isUpcoming) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.secondaryContainer
-                                ) {
-                                    Text(
-                                        text = "NEXT",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
-                            }
-
-                            item.tag?.let { tag ->
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = parseHexColor(tag.colorHex).copy(alpha = 0.14f)
-                                ) {
-                                    Text(
-                                        text = tag.name,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = parseHexColor(tag.colorHex),
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(text = pillEmoji, fontSize = 13.sp)
+                                Text(
+                                    text = pillName,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
 
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = onToggleComplete,
-                                modifier = Modifier.size(40.dp)
+                        if (isActive) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.secondary
                             ) {
-                                Icon(
-                                    imageVector = if (item.isCompleted) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-                                    contentDescription = if (item.isCompleted) "Mark incomplete" else "Mark complete",
-                                    tint = if (item.isCompleted) blockColor else MaterialTheme.colorScheme.outline,
-                                    modifier = Modifier.size(24.dp)
+                                Text(
+                                    text = "LIVE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
-                            }
-                            IconButton(
-                                onClick = onOpenFocus,
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.PlayArrow,
-                                    contentDescription = "Open focus timer",
-                                    tint = blockColor,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                            Box {
-                                IconButton(
-                                    onClick = { menuExpanded = true },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.MoreVert,
-                                        contentDescription = "More block options",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = menuExpanded,
-                                    onDismissRequest = { menuExpanded = false }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("Edit", style = MaterialTheme.typography.bodyLarge) },
-                                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            onEdit()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.duplicate), style = MaterialTheme.typography.bodyLarge) },
-                                        leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            onDuplicate()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.delete), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error) },
-                                        leadingIcon = {
-                                            Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                                        },
-                                        onClick = {
-                                            menuExpanded = false
-                                            onDelete()
-                                        }
-                                    )
-                                }
                             }
                         }
                     }
 
-                    // Bold Title & Large Emoji
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(text = block.emoji, fontSize = 24.sp)
-                        Text(
-                            text = block.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            textDecoration = if (item.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
-                            color = if (item.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onToggleComplete,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .testTag("complete_ring_${block.id}")
+                        ) {
+                            Icon(
+                                imageVector = if (item.isCompleted) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                                contentDescription = if (item.isCompleted) "Mark incomplete" else "Mark complete",
+                                tint = if (item.isCompleted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
 
-                    // Crisp Time Range
+                        Box {
+                            IconButton(
+                                onClick = { menuExpanded = true },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.MoreVert,
+                                    contentDescription = "Block actions",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Focus Timer") },
+                                    leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onOpenFocus()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Edit") },
+                                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onEdit()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.duplicate)) },
+                                    leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onDuplicate()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onDelete()
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (block.title.isNotBlank() && !block.title.equals(pillName, ignoreCase = true)) {
                     Text(
-                        text = "${DateTimeUtils.formatMinutesOfDay(block.startMinutes, use24h)} – ${DateTimeUtils.formatMinutesOfDay(block.endMinutes, use24h)}",
-                        style = MonoTimeStyle.copy(fontSize = 14.sp),
+                        text = block.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        textDecoration = if (item.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+                        color = if (item.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = DateTimeUtils.formatDuration(block.durationMinutes),
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-
-                    if (block.notes.isNotBlank()) {
+                    if (block.sourceTemplateId != null) {
                         Text(
-                            text = block.notes,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            text = "Template",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
                         )
                     }
+                }
 
-                    // Live Block Slider + Back-Timer Countdown
-                    if (isActive) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        LiveCountdownSlider(
-                            progressFraction = item.progressFraction,
-                            remainingSeconds = item.remainingSeconds,
-                            accentColor = blockColor,
-                            modifier = Modifier.testTag("live_block_slider_${block.id}")
-                        )
-                    }
+                // Live Block Slider + Back-Timer Countdown (User Request #1)
+                if (isActive) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    LiveCountdownSlider(
+                        progressFraction = item.progressFraction,
+                        remainingSeconds = item.remainingSeconds,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        secondaryColor = MaterialTheme.colorScheme.secondary,
+                        onOpenFocus = onOpenFocus,
+                        modifier = Modifier.testTag("live_block_slider_${block.id}")
+                    )
                 }
             }
         }
@@ -782,6 +551,8 @@ private fun LiveCountdownSlider(
     progressFraction: Float,
     remainingSeconds: Int,
     accentColor: Color,
+    secondaryColor: Color,
+    onOpenFocus: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val animatedProgress by animateFloatAsState(
@@ -794,15 +565,15 @@ private fun LiveCountdownSlider(
     val pct = (animatedProgress * 100f).toInt().coerceIn(0, 100)
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color = accentColor.copy(alpha = 0.08f),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -811,37 +582,56 @@ private fun LiveCountdownSlider(
             ) {
                 Text(
                     text = "$pct% elapsed",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accentColor,
+                    fontWeight = FontWeight.SemiBold
                 )
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = accentColor.copy(alpha = 0.16f)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "⏳ ${DateTimeUtils.formatCountdown(remainingSeconds)} left",
-                        style = MonoTimeStyle.copy(fontSize = 14.sp),
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = secondaryColor.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = "⏳ ${DateTimeUtils.formatCountdown(remainingSeconds)} left",
+                            style = MonoTimeStyle.copy(fontSize = 12.sp),
+                            color = secondaryColor,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
                         color = accentColor,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onOpenFocus)
+                            .testTag("hero_focus_button")
+                    ) {
+                        Text(
+                            text = "Focus",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
                 }
             }
 
-            // Slider-style track that fills smoothly with time + circular thumb
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(22.dp)
+                    .height(18.dp)
             ) {
-                val trackHeight = 10.dp.toPx()
-                val thumbRadius = 9.dp.toPx()
+                val trackHeight = 8.dp.toPx()
+                val thumbRadius = 7.5.dp.toPx()
                 val usableWidth = (size.width - thumbRadius * 2f).coerceAtLeast(1f)
                 val startX = thumbRadius
                 val centerY = size.height / 2f
                 val trackTop = centerY - trackHeight / 2f
                 val fillWidth = (usableWidth * animatedProgress).coerceIn(0f, usableWidth)
 
-                // Unfilled remaining track
                 drawRoundRect(
                     color = trackBg,
                     topLeft = Offset(startX, trackTop),
@@ -849,7 +639,6 @@ private fun LiveCountdownSlider(
                     cornerRadius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
                 )
 
-                // Filled elapsed track
                 if (fillWidth > 0f) {
                     drawRoundRect(
                         color = accentColor,
@@ -859,23 +648,14 @@ private fun LiveCountdownSlider(
                     )
                 }
 
-                // Slider thumb knob at active progress point
                 val thumbCenter = Offset(startX + fillWidth, centerY)
-                drawCircle(
-                    color = accentColor,
-                    radius = thumbRadius,
-                    center = thumbCenter
-                )
-                drawCircle(
-                    color = thumbInner,
-                    radius = thumbRadius * 0.45f,
-                    center = thumbCenter
-                )
+                drawCircle(color = secondaryColor, radius = thumbRadius, center = thumbCenter)
+                drawCircle(color = thumbInner, radius = thumbRadius * 0.42f, center = thumbCenter)
                 drawCircle(
                     color = thumbInner,
                     radius = thumbRadius,
                     center = thumbCenter,
-                    style = Stroke(width = 2.dp.toPx())
+                    style = Stroke(width = 1.5.dp.toPx())
                 )
             }
         }
@@ -883,76 +663,49 @@ private fun LiveCountdownSlider(
 }
 
 @Composable
-private fun FreeTimeGapRow(
+private fun ScheduleFreeGapRow(
     gap: TimelineItem.FreeGapItem,
+    use24h: Boolean,
     onFillGap: () -> Unit
 ) {
-    val dashColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Spacer(modifier = Modifier.width(74.dp))
+        Text(
+            text = DateTimeUtils.formatMinutesOfDay(gap.startMinutes, use24h).lowercase(),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(64.dp)
+        )
 
-        Row(
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 0.5.dp,
             modifier = Modifier
                 .weight(1f)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
                 .clip(RoundedCornerShape(14.dp))
                 .clickable(onClick = onFillGap)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Canvas(
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .height(1.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                drawLine(
-                    color = dashColor,
-                    start = Offset(0f, 0f),
-                    end = Offset(size.width, 0f),
-                    strokeWidth = 2f,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                Text(
+                    text = DateTimeUtils.formatDuration(gap.durationMinutes),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "${DateTimeUtils.formatDuration(gap.durationMinutes)} free",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "+ ${stringResource(R.string.fill_gap_action)}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-
-            Canvas(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(1.dp)
-            ) {
-                drawLine(
-                    color = dashColor,
-                    start = Offset(0f, 0f),
-                    end = Offset(size.width, 0f),
-                    strokeWidth = 2f,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                Text(
+                    text = "+ Add",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         }
@@ -960,65 +713,60 @@ private fun FreeTimeGapRow(
 }
 
 @Composable
-private fun EmptyTimelineCard(
+private fun EmptyScheduleCard(
     onAddBlock: () -> Unit,
     onBrowseTemplates: () -> Unit
 ) {
     Card(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Image(
-                painter = painterResource(id = R.drawable.img_routine_hero),
-                contentDescription = "Daily routine illustration",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(180.dp)
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "No Blocks Scheduled",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
             )
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            Text(
+                text = "Add a single independent block or apply one or more Templates to organize this day.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.empty_timeline_title),
-                    style = MaterialTheme.typography.headlineMedium
-                )
-                Text(
-                    text = stringResource(R.string.empty_timeline_subtitle),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Button(
+                    onClick = onAddBlock,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.secondary,
+                        contentColor = MaterialTheme.colorScheme.onSecondary
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("empty_add_block_button")
                 ) {
-                    Button(
-                        onClick = onAddBlock,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(52.dp)
-                            .testTag("empty_add_block_button")
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.add_block), style = MaterialTheme.typography.labelLarge)
-                    }
-                    OutlinedButton(
-                        onClick = onBrowseTemplates,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(52.dp)
-                            .testTag("empty_apply_template_button")
-                    ) {
-                        Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Templates", style = MaterialTheme.typography.labelLarge)
-                    }
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add Block")
+                }
+                OutlinedButton(
+                    onClick = onBrowseTemplates,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("empty_apply_template_button")
+                ) {
+                    Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Templates")
                 }
             }
         }

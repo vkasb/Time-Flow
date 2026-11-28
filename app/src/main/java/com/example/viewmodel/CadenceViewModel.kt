@@ -62,6 +62,7 @@ data class CadenceUiState(
     val currentMinutesOfDay: Int = DateTimeUtils.currentMinutesOfDay(),
     val tags: List<TagEntity> = emptyList(),
     val allBlocks: List<TimeBlockEntity> = emptyList(),
+    val standaloneBlocks: List<TimeBlockEntity> = emptyList(),
     val todayBlocks: List<TimeBlockEntity> = emptyList(),
     val selectedDayBlocks: List<TimeBlockEntity> = emptyList(),
     val timelineItems: List<TimelineItem> = emptyList(),
@@ -72,6 +73,7 @@ data class CadenceUiState(
     val selectedDayCompletedCount: Int = 0,
     val templates: List<DayTemplateUiModel> = emptyList(),
     val todayAnalytics: AnalyticsSnapshot = AnalyticsSnapshot(),
+    val selectedDayAnalytics: AnalyticsSnapshot = AnalyticsSnapshot(),
     val sevenDayAnalytics: AnalyticsSnapshot = AnalyticsSnapshot(),
     val preferences: UserPreferences = UserPreferences(),
     val focusTimer: FocusTimerState = FocusTimerState(),
@@ -157,12 +159,23 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
             tags = core.tags,
             completedIds = completedIds
         )
+        val selectedDayAnalytics = if (selectedDate == todayKey) {
+            todayAnalytics
+        } else {
+            repository.computeAnalytics(
+                dateKeys = listOf(selectedDate),
+                allBlocks = core.blocks,
+                tags = core.tags,
+                completedIds = completedIds
+            )
+        }
         val sevenDayAnalytics = repository.computeAnalytics(
-            dateKeys = DateTimeUtils.last7DateKeys(todayKey),
+            dateKeys = DateTimeUtils.last7DateKeys(selectedDate),
             allBlocks = core.blocks,
             tags = core.tags,
             completedIds = completedIds
         )
+        val standaloneBlocks = core.blocks.filter { it.sourceTemplateId == null }
 
         CadenceUiState(
             selectedDateKey = selectedDate,
@@ -170,6 +183,7 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
             currentMinutesOfDay = nowMins,
             tags = core.tags,
             allBlocks = core.blocks,
+            standaloneBlocks = standaloneBlocks,
             todayBlocks = todayBlocks,
             selectedDayBlocks = selectedBlocks,
             timelineItems = timelineItems,
@@ -180,6 +194,7 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
             selectedDayCompletedCount = dayCompleted,
             templates = core.templates,
             todayAnalytics = todayAnalytics,
+            selectedDayAnalytics = selectedDayAnalytics,
             sevenDayAnalytics = sevenDayAnalytics,
             preferences = core.prefs,
             focusTimer = focusTimer,
@@ -476,7 +491,7 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
     fun deleteTemplate(template: DayTemplateUiModel) {
         viewModelScope.launch {
             repository.deleteTemplate(template.entity.id)
-            showMessage("Deleted template \"${template.entity.name}\"")
+            showMessage("Deleted template \"${template.entity.name}\" & its applied blocks")
         }
     }
 

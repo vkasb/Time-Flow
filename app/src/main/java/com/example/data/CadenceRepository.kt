@@ -59,6 +59,7 @@ class CadenceRepository(
             title = "${block.title} (Copy)",
             startMinutes = nextStart,
             endMinutes = nextEnd,
+            sourceTemplateId = null,
             createdAt = System.currentTimeMillis()
         )
         dao.upsertBlock(copy)
@@ -167,10 +168,15 @@ class CadenceRepository(
         replaceExistingOneTime: Boolean
     ) {
         if (replaceExistingOneTime) {
-            val existing = dao.getAllBlocksSnapshot().filter {
-                it.parsedRepeatType() == RepeatType.ONE_TIME && it.dateKey == targetDateKey
+            val existingFromSameTemplate = dao.getAllBlocksSnapshot().filter {
+                it.parsedRepeatType() == RepeatType.ONE_TIME &&
+                    it.dateKey == targetDateKey &&
+                    it.sourceTemplateId == template.entity.id
             }
-            existing.forEach { dao.deleteBlockById(it.id) }
+            existingFromSameTemplate.forEach {
+                dao.deleteCompletionsForBlock(it.id)
+                dao.deleteBlockById(it.id)
+            }
         }
         val created = template.blocks.map { dto ->
             TimeBlockEntity(
@@ -189,7 +195,8 @@ class CadenceRepository(
                 alertSound = dto.alertSound,
                 alertVibrate = dto.alertVibrate,
                 alertNotification = dto.alertNotification,
-                alertVoice = dto.alertVoice
+                alertVoice = dto.alertVoice,
+                sourceTemplateId = template.entity.id
             )
         }
         dao.upsertBlocks(created)
@@ -224,13 +231,14 @@ class CadenceRepository(
                 alertSound = dto.alertSound,
                 alertVibrate = dto.alertVibrate,
                 alertNotification = dto.alertNotification,
-                alertVoice = dto.alertVoice
+                alertVoice = dto.alertVoice,
+                sourceTemplateId = template.entity.id
             )
         }
         dao.upsertBlocks(created)
     }
 
-    suspend fun deleteTemplate(templateId: String) = dao.deleteTemplateById(templateId)
+    suspend fun deleteTemplate(templateId: String) = dao.deleteTemplateAndCascade(templateId)
 
     // --- Recurrence & Timeline Computation ---
     fun occursOnDate(block: TimeBlockEntity, targetDateKey: String): Boolean {
@@ -476,6 +484,7 @@ class CadenceRepository(
                     alertVibrate = it.alertVibrate,
                     alertNotification = it.alertNotification,
                     alertVoice = it.alertVoice,
+                    sourceTemplateId = it.sourceTemplateId,
                     createdAt = it.createdAt
                 )
             },
@@ -576,6 +585,7 @@ class CadenceRepository(
                     alertVibrate = it.alertVibrate,
                     alertNotification = it.alertNotification,
                     alertVoice = it.alertVoice,
+                    sourceTemplateId = it.sourceTemplateId,
                     createdAt = it.createdAt
                 )
             }

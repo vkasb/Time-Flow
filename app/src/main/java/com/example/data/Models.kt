@@ -61,6 +61,7 @@ data class TimeBlockEntity(
     val alertVibrate: Boolean = true,
     val alertNotification: Boolean = true,
     val alertVoice: Boolean = true,
+    val sourceTemplateId: String? = null,
     val createdAt: Long = System.currentTimeMillis()
 ) {
     val durationMinutes: Int
@@ -202,6 +203,7 @@ data class BackupBlockDto(
     val alertVibrate: Boolean = true,
     val alertNotification: Boolean = true,
     val alertVoice: Boolean = true,
+    val sourceTemplateId: String? = null,
     val createdAt: Long = 0L
 )
 

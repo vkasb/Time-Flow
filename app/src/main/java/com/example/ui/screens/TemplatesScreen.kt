@@ -2,8 +2,8 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -33,14 +34,18 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,9 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -79,125 +82,160 @@ import com.example.viewmodel.CadenceUiState
 @Composable
 fun TemplatesScreen(
     uiState: CadenceUiState,
+    showCreateCustomDialog: Boolean,
+    onOpenCreateCustomDialog: () -> Unit,
+    onDismissCreateCustomDialog: () -> Unit,
     onSaveCurrentDay: (name: String, desc: String, emoji: String) -> Unit,
     onSaveCustomTemplate: (existingId: String?, name: String, desc: String, emoji: String, blocks: List<TemplateBlockDto>) -> Unit,
     onApplyToDate: (DayTemplateUiModel, String, Boolean) -> Unit,
     onApplyToWeekdays: (DayTemplateUiModel, Set<Int>, String) -> Unit,
     onDeleteTemplate: (DayTemplateUiModel) -> Unit,
     onSwitchToTimeline: () -> Unit,
+    onOpenLedger: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showSaveDialog by remember { mutableStateOf(false) }
-    var showCreateCustomDialog by remember { mutableStateOf(false) }
     var editingTemplate by remember { mutableStateOf<DayTemplateUiModel?>(null) }
     var templateToApply by remember { mutableStateOf<DayTemplateUiModel?>(null) }
+    var templateToDelete by remember { mutableStateOf<DayTemplateUiModel?>(null) }
+    var overflowExpanded by remember { mutableStateOf(false) }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 36.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
     ) {
-        item(key = "templates_header") {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "BLUEPRINTS",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = stringResource(R.string.templates_title),
-                    style = MaterialTheme.typography.displayMedium
-                )
-                Text(
-                    text = stringResource(R.string.templates_subtitle),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        // Header matching Reference Screenshot 1
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Templates",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
 
-                // Hero Card with Save Current Day CTA
-                Card(
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                    modifier = Modifier.fillMaxWidth()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onOpenLedger,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("templates_open_ledger_button")
                 ) {
-                    Column {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_routine_hero),
-                            contentDescription = "Routine blueprints banner",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(118.dp)
+                    Icon(
+                        Icons.Default.AccountBalanceWallet,
+                        contentDescription = "Open Hisab Book",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                Box {
+                    IconButton(
+                        onClick = { overflowExpanded = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("templates_overflow_button")
+                    ) {
+                        Icon(
+                            Icons.Default.MoreVert,
+                            contentDescription = "Templates menu",
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Column {
-                                Text(
-                                    text = DateTimeUtils.formatDateHeader(uiState.selectedDateKey),
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                                Text(
-                                    text = "${uiState.selectedDayBlocks.size} blocks · ${DateTimeUtils.formatDuration(uiState.selectedDayScheduledMinutes)}",
-                                    style = MonoTimeStyle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                    }
+                    DropdownMenu(
+                        expanded = overflowExpanded,
+                        onDismissRequest = { overflowExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Create New Template") },
+                            leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
+                            onClick = {
+                                overflowExpanded = false
+                                editingTemplate = null
+                                onOpenCreateCustomDialog()
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Button(
-                                    onClick = {
-                                        editingTemplate = null
-                                        showCreateCustomDialog = true
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("templates_create_custom_button")
-                                ) {
-                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Create Template", maxLines = 1)
-                                }
-                                FilledTonalButton(
-                                    onClick = { showSaveDialog = true },
-                                    enabled = uiState.selectedDayBlocks.isNotEmpty(),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("templates_save_current_day_button")
-                                ) {
-                                    Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(stringResource(R.string.save_current_day), maxLines = 1)
-                                }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Save Current Day as Template") },
+                            enabled = uiState.selectedDayBlocks.isNotEmpty(),
+                            leadingIcon = { Icon(Icons.Default.BookmarkAdd, contentDescription = null) },
+                            onClick = {
+                                overflowExpanded = false
+                                showSaveDialog = true
                             }
-                        }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Settings") },
+                            leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                            onClick = {
+                                overflowExpanded = false
+                                onOpenSettings()
+                            }
+                        )
                     }
                 }
             }
         }
 
-        items(
-            items = uiState.templates,
-            key = { it.entity.id }
-        ) { template ->
-            DayTemplateCard(
-                template = template,
-                use24h = uiState.preferences.use24HourFormat,
-                onApply = { templateToApply = template },
-                onEdit = {
-                    editingTemplate = template
-                    showCreateCustomDialog = true
-                },
-                onDelete = { onDeleteTemplate(template) }
-            )
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 104.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (uiState.templates.isEmpty()) {
+                item(key = "templates_empty") {
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(22.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "No Templates Created Yet",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Tap + to create reusable routine templates. Deleting a template cleanly removes all schedule blocks applied from it.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(
+                    items = uiState.templates,
+                    key = { it.entity.id }
+                ) { template ->
+                    val appliedCount = remember(uiState.allBlocks, template.entity.id) {
+                        uiState.allBlocks.count { it.sourceTemplateId == template.entity.id }
+                    }
+                    DayTemplateCard(
+                        template = template,
+                        appliedCount = appliedCount,
+                        use24h = uiState.preferences.use24HourFormat,
+                        onApply = { templateToApply = template },
+                        onEdit = {
+                            editingTemplate = template
+                            onOpenCreateCustomDialog()
+                        },
+                        onDeleteRequest = { templateToDelete = template }
+                    )
+                }
+            }
         }
     }
 
@@ -219,7 +257,7 @@ fun TemplatesScreen(
             defaultPreAlarmMinutes = uiState.preferences.globalPreAlarmMinutes,
             use24HourFormat = uiState.preferences.use24HourFormat,
             onDismiss = {
-                showCreateCustomDialog = false
+                onDismissCreateCustomDialog()
                 editingTemplate = null
             },
             onSave = { existingId, name, desc, emoji, blocks ->
@@ -245,101 +283,150 @@ fun TemplatesScreen(
             }
         )
     }
+
+    templateToDelete?.let { tpl ->
+        val linkedCount = uiState.allBlocks.count { it.sourceTemplateId == tpl.entity.id }
+        AlertDialog(
+            onDismissRequest = { templateToDelete = null },
+            title = { Text("Delete \"${tpl.entity.name}\"?") },
+            text = {
+                Text(
+                    if (linkedCount > 0) {
+                        "Deleting this template will also permanently delete all $linkedCount block(s) and alerts applied from it across the Schedule and Statistics."
+                    } else {
+                        "This template will be permanently deleted."
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteTemplate(tpl)
+                        templateToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.secondary,
+                        contentColor = MaterialTheme.colorScheme.onSecondary
+                    ),
+                    modifier = Modifier.testTag("confirm_delete_template_button")
+                ) {
+                    Text("Delete All")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { templateToDelete = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun DayTemplateCard(
     template: DayTemplateUiModel,
+    appliedCount: Int,
     use24h: Boolean,
     onApply: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDeleteRequest: () -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var menuExpanded by remember { mutableStateOf(false) }
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
 
     Card(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .clickable { expanded = !expanded }
             .testTag("template_card_${template.entity.id}")
     ) {
         Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(52.dp)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "${template.entity.emoji} ${template.entity.name}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = buildString {
+                            append("1 day · ${template.blocks.size} blocks · ${DateTimeUtils.formatDuration(template.totalMinutes)}")
+                            if (appliedCount > 0) append(" · $appliedCount active")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (appliedCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("template_menu_${template.entity.id}")
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(text = template.entity.emoji, fontSize = 24.sp)
-                        }
-                    }
-                    Column {
-                        Text(
-                            text = template.entity.name,
-                            style = MaterialTheme.typography.titleLarge
+                        Icon(
+                            Icons.Default.MoreVert,
+                            contentDescription = "Template options",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Text(
-                            text = "${template.blocks.size} blocks · ${DateTimeUtils.formatDuration(template.totalMinutes)}",
-                            style = MonoTimeStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Apply Template") },
+                            leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                            onClick = {
+                                menuExpanded = false
+                                onApply()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Edit Template") },
+                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onEdit()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete Template", color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                            onClick = {
+                                menuExpanded = false
+                                onDeleteRequest()
+                            }
                         )
                     }
                 }
-
-                Row {
-                    IconButton(onClick = onEdit) {
-                        Icon(
-                            Icons.Default.Edit,
-                            contentDescription = "Edit template",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(onClick = onDelete) {
-                        Icon(
-                            Icons.Default.Delete,
-                            contentDescription = "Delete template",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
-
-            if (template.entity.description.isNotBlank()) {
-                Text(
-                    text = template.entity.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
 
             // 24h mini visual timeline ribbon
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(5.dp))
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
             ) {
                 drawRoundRect(
                     color = trackColor,
-                    cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+                    cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
                 )
                 template.blocks.forEach { b ->
                     val leftX = (b.startMinutes / 1440f) * size.width
@@ -353,42 +440,51 @@ private fun DayTemplateCard(
                 }
             }
 
-            // Actions Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = { expanded = !expanded }) {
-                    Text(if (expanded) "Hide Blocks" else "Preview Blocks")
+                TextButton(
+                    onClick = { expanded = !expanded },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(if (expanded) "Hide Blocks" else "View Blocks", style = MaterialTheme.typography.labelLarge)
                     Icon(
                         if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
                 }
+
                 Button(
                     onClick = onApply,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    modifier = Modifier.testTag("apply_template_button_${template.entity.id}")
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .height(38.dp)
+                        .testTag("apply_template_button_${template.entity.id}")
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(stringResource(R.string.apply_template))
+                    Text(stringResource(R.string.apply_template), style = MaterialTheme.typography.labelLarge)
                 }
             }
 
             AnimatedVisibility(visible = expanded) {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(top = 4.dp)
+                    modifier = Modifier.padding(top = 2.dp)
                 ) {
                     template.blocks.forEach { b ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -443,7 +539,7 @@ fun SaveTemplateDialog(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Template Name") },
-                    placeholder = { Text("e.g., Weekday Study, Exam Prep") },
+                    placeholder = { Text("e.g., Weekday Study, School Routine") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -529,7 +625,6 @@ private fun ApplyTemplateDialog(
                     )
                 }
 
-                // Target / Start Date Stepper
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant
@@ -548,7 +643,7 @@ private fun ApplyTemplateDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = DateTimeUtils.formatDateHeader(targetDateKey),
+                                text = DateTimeUtils.formatShortDateWithYear(targetDateKey),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -573,7 +668,7 @@ private fun ApplyTemplateDialog(
                     ) {
                         Checkbox(checked = replaceExisting, onCheckedChange = { replaceExisting = it })
                         Text(
-                            text = "Replace existing one-time blocks on this date",
+                            text = "Replace previous blocks from this template on this date",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }

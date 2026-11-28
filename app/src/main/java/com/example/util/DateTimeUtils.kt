@@ -99,6 +99,21 @@ object DateTimeUtils {
         return fmt.format(cal.time)
     }
 
+    fun formatShortDateWithYear(dateKey: String): String {
+        val cal = dateKeyToCalendar(dateKey)
+        val fmt = SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault())
+        return fmt.format(cal.time)
+    }
+
+    fun formatFriendlyDayTitle(dateKey: String, todayKey: String): String {
+        return when (daysBetween(todayKey, dateKey)) {
+            0 -> "Today"
+            1 -> "Tomorrow"
+            -1 -> "Yesterday"
+            else -> formatDateHeader(dateKey)
+        }
+    }
+
     fun formatFullDate(dateKey: String): String {
         val cal = dateKeyToCalendar(dateKey)
         val fmt = SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.getDefault())

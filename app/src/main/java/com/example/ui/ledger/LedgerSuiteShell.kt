@@ -33,7 +33,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
@@ -116,7 +115,6 @@ fun LedgerSuiteShell(
     ledgerViewModel: LedgerViewModel,
     selectedTab: LedgerDestination,
     onSelectTab: (LedgerDestination) -> Unit,
-    onOpenDrawer: () -> Unit,
     onSwitchToRoutine: () -> Unit
 ) {
     val uiState by ledgerViewModel.uiState.collectAsStateWithLifecycle()
@@ -208,16 +206,14 @@ fun LedgerSuiteShell(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                IconButton(
-                                    onClick = onOpenDrawer,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .testTag("ledger_drawer_button")
-                                ) {
-                                    Icon(Icons.Default.Menu, contentDescription = "Open side menu")
-                                }
+                                Icon(
+                                    Icons.Default.AccountBalanceWallet,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(24.dp)
+                                )
                                 Column {
                                     Text(
                                         text = "HISAB BOOK",

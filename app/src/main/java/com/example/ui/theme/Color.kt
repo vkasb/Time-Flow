@@ -2,73 +2,73 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Warm Architectural Swiss Productivity Palette — Light
-val LightBackground = Color(0xFFF7F5F0)
+// Blue & Red Crisp Productivity Palette — Light
+val LightBackground = Color(0xFFF3F6FC)
 val LightSurface = Color(0xFFFFFFFF)
-val LightSurfaceVariant = Color(0xFFECE8DF)
-val LightSurfaceContainerHigh = Color(0xFFE5E0D5)
-val LightOnBackground = Color(0xFF18181B)
-val LightOnSurface = Color(0xFF18181B)
-val LightOnSurfaceVariant = Color(0xFF57534E)
-val LightOutline = Color(0xFFD6D1C7)
-val LightOutlineVariant = Color(0xFFE7E2D8)
+val LightSurfaceVariant = Color(0xFFE8EEF9)
+val LightSurfaceContainerHigh = Color(0xFFDEE7F7)
+val LightOnBackground = Color(0xFF0F172A)
+val LightOnSurface = Color(0xFF0F172A)
+val LightOnSurfaceVariant = Color(0xFF475569)
+val LightOutline = Color(0xFFCBD5E1)
+val LightOutlineVariant = Color(0xFFE2E8F0)
 
-val TerracottaPrimary = Color(0xFFD94E28)
-val TerracottaOnPrimary = Color(0xFFFFFFFF)
-val TerracottaContainer = Color(0xFFFFE5DC)
-val TerracottaOnContainer = Color(0xFF5C1907)
+val BluePrimary = Color(0xFF1D4ED8)
+val BlueOnPrimary = Color(0xFFFFFFFF)
+val BlueContainer = Color(0xFFDBEAFE)
+val BlueOnContainer = Color(0xFF1E3A8A)
 
-val ForestTealSecondary = Color(0xFF0F766E)
-val ForestTealOnSecondary = Color(0xFFFFFFFF)
-val ForestTealContainer = Color(0xFFCCFBF1)
-val ForestTealOnContainer = Color(0xFF064E3B)
+val RedSecondary = Color(0xFFE11D48)
+val RedOnSecondary = Color(0xFFFFFFFF)
+val RedContainer = Color(0xFFFFE4E6)
+val RedOnContainer = Color(0xFF881337)
 
-val OchreTertiary = Color(0xFFD97706)
-val OchreOnTertiary = Color(0xFFFFFFFF)
-val OchreContainer = Color(0xFFFEF3C7)
-val OchreOnContainer = Color(0xFF78350F)
+val SkyTertiary = Color(0xFF0284C7)
+val SkyOnTertiary = Color(0xFFFFFFFF)
+val SkyContainer = Color(0xFFE0F2FE)
+val SkyOnContainer = Color(0xFF0C4A6E)
 
-// Warm Obsidian Palette — Dark
-val DarkBackground = Color(0xFF111214)
-val DarkSurface = Color(0xFF1A1C20)
-val DarkSurfaceVariant = Color(0xFF25282F)
-val DarkSurfaceContainerHigh = Color(0xFF2E323B)
-val DarkOnBackground = Color(0xFFF4F2ED)
-val DarkOnSurface = Color(0xFFF4F2ED)
-val DarkOnSurfaceVariant = Color(0xFFA8A29E)
-val DarkOutline = Color(0xFF3F4451)
-val DarkOutlineVariant = Color(0xFF2B2E36)
+// Blue & Red Deep Navy Palette — Dark
+val DarkBackground = Color(0xFF0B1120)
+val DarkSurface = Color(0xFF131C31)
+val DarkSurfaceVariant = Color(0xFF1E293B)
+val DarkSurfaceContainerHigh = Color(0xFF283548)
+val DarkOnBackground = Color(0xFFF1F5F9)
+val DarkOnSurface = Color(0xFFF1F5F9)
+val DarkOnSurfaceVariant = Color(0xFF94A3B8)
+val DarkOutline = Color(0xFF334155)
+val DarkOutlineVariant = Color(0xFF1E293B)
 
-val CoralPrimaryDark = Color(0xFFF26B44)
-val CoralOnPrimaryDark = Color(0xFF240901)
-val CoralContainerDark = Color(0xFF5A2010)
-val CoralOnContainerDark = Color(0xFFFFDBD0)
+val BluePrimaryDark = Color(0xFF60A5FA)
+val BlueOnPrimaryDark = Color(0xFF0B1D4A)
+val BlueContainerDark = Color(0xFF1E3A8A)
+val BlueOnContainerDark = Color(0xFFDBEAFE)
 
-val MintSecondaryDark = Color(0xFF2DD4BF)
-val MintOnSecondaryDark = Color(0xFF022C22)
-val MintContainerDark = Color(0xFF134E4A)
-val MintOnContainerDark = Color(0xFFCCFBF1)
+val RedSecondaryDark = Color(0xFFFB7185)
+val RedOnSecondaryDark = Color(0xFF4C0519)
+val RedContainerDark = Color(0xFF881337)
+val RedOnContainerDark = Color(0xFFFFE4E6)
 
-val AmberTertiaryDark = Color(0xFFFBBF24)
-val AmberOnTertiaryDark = Color(0xFF2E1500)
-val AmberContainerDark = Color(0xFF5C3A06)
-val AmberOnContainerDark = Color(0xFFFEF3C7)
+val SkyTertiaryDark = Color(0xFF38BDF8)
+val SkyOnTertiaryDark = Color(0xFF082F49)
+val SkyContainerDark = Color(0xFF0C4A6E)
+val SkyOnContainerDark = Color(0xFFE0F2FE)
 
-// Curated Block & Tag Palette Swatches (hex strings)
+// Curated Block & Activity Palette Swatches (hex strings)
 val CuratedColorHexes = listOf(
-    "#D94E28", // Terracotta
-    "#0F766E", // Deep Teal
+    "#1D4ED8", // Royal Blue
+    "#E11D48", // Crimson Red
+    "#0284C7", // Sky Blue
+    "#DC2626", // Bright Red
     "#2563EB", // Cobalt Blue
-    "#D97706", // Ochre Amber
-    "#7C3AED", // Royal Violet
-    "#059669", // Emerald
-    "#DB2777", // Berry Rose
-    "#475569", // Architectural Slate
-    "#0284C7", // Cerulean
-    "#CA8A04", // Mustard Gold
+    "#059669", // Emerald Green
+    "#F59E0B", // Amber Gold
+    "#7C3AED", // Indigo Violet
+    "#EC4899", // Rose Pink
+    "#475569"  // Cool Slate
 )
 
-fun parseHexColor(hex: String, fallback: Color = TerracottaPrimary): Color {
+fun parseHexColor(hex: String, fallback: Color = BluePrimary): Color {
     return try {
         val cleaned = hex.trim().removePrefix("#")
         val colorLong = when (cleaned.length) {

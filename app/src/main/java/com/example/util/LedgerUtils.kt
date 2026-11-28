@@ -301,7 +301,7 @@ object ReceiptGenerator {
 
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(Color.parseColor("#F7F5F0"))
+        canvas.drawColor(Color.parseColor("#F3F6FC"))
 
         val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
@@ -310,7 +310,7 @@ object ReceiptGenerator {
         canvas.drawRoundRect(40f, 40f, width - 40f, height - 40f, 32f, 32f, cardPaint)
 
         val headerBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#D94E28")
+            color = Color.parseColor("#1D4ED8")
             style = Paint.Style.FILL
         }
         canvas.drawRoundRect(40f, 40f, width - 40f, 210f, 32f, 32f, headerBg)
@@ -322,7 +322,7 @@ object ReceiptGenerator {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#FFE5DC")
+            color = Color.parseColor("#DBEAFE")
             textSize = 26f
         }
         canvas.drawText(doc.title, 82f, 118f, titlePaint)
@@ -385,7 +385,7 @@ object ReceiptGenerator {
         canvas.drawText("TOTAL AMOUNT", 82f, y, labelPaint)
         val totalStr = CurrencyUtils.formatRupees(doc.totalAmount)
         val bigTotalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#D94E28")
+            color = Color.parseColor("#E11D48")
             textSize = 54f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
@@ -394,7 +394,7 @@ object ReceiptGenerator {
 
         y += 48f
         val balPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#0F766E")
+            color = Color.parseColor("#1D4ED8")
             textSize = 30f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }

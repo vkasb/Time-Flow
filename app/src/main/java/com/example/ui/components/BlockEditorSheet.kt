@@ -86,6 +86,7 @@ fun BlockEditorSheet(
     defaultStartMinutes: Int,
     defaultEndMinutes: Int,
     defaultPreAlarmMinutes: Int = 5,
+    initialTag: TagEntity? = null,
     tags: List<TagEntity>,
     use24HourFormat: Boolean,
     onDismiss: () -> Unit,
@@ -93,9 +94,9 @@ fun BlockEditorSheet(
     onDelete: ((TimeBlockEntity) -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val defaultTag = tags.firstOrNull()
+    val defaultTag = initialTag ?: tags.firstOrNull()
 
-    var title by remember { mutableStateOf(initialBlock?.title ?: "") }
+    var title by remember { mutableStateOf(initialBlock?.title ?: initialTag?.name ?: "") }
     var notes by remember { mutableStateOf(initialBlock?.notes ?: "") }
     var startMinutes by remember {
         mutableIntStateOf(initialBlock?.startMinutes ?: defaultStartMinutes.coerceIn(0, 1410))
@@ -648,6 +649,7 @@ fun BlockEditorSheet(
                             alertVibrate = alertVibrate,
                             alertNotification = alertNotification,
                             alertVoice = alertVoice,
+                            sourceTemplateId = initialBlock?.sourceTemplateId,
                             createdAt = initialBlock?.createdAt ?: System.currentTimeMillis()
                         )
                         onSave(block)

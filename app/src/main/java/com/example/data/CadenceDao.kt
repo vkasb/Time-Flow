@@ -86,6 +86,19 @@ interface CadenceDao {
     @Query("DELETE FROM day_templates WHERE id = :id")
     suspend fun deleteTemplateById(id: String)
 
+    @Query("DELETE FROM block_completions WHERE blockId IN (SELECT id FROM time_blocks WHERE sourceTemplateId = :templateId)")
+    suspend fun deleteCompletionsForTemplate(templateId: String)
+
+    @Query("DELETE FROM time_blocks WHERE sourceTemplateId = :templateId")
+    suspend fun deleteBlocksBySourceTemplate(templateId: String)
+
+    @Transaction
+    suspend fun deleteTemplateAndCascade(templateId: String) {
+        deleteCompletionsForTemplate(templateId)
+        deleteBlocksBySourceTemplate(templateId)
+        deleteTemplateById(templateId)
+    }
+
     @Query("DELETE FROM day_templates")
     suspend fun clearTemplates()
 
