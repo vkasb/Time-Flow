@@ -1,0 +1,642 @@
+package com.example.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.AnalyticsSnapshot
+import com.example.data.BlockCompletionEntity
+import com.example.data.BlockStatus
+import com.example.data.CadenceDatabase
+import com.example.data.CadenceRepository
+import com.example.data.DayTemplateUiModel
+import com.example.data.PreferencesRepository
+import com.example.data.RepeatType
+import com.example.data.ShiftScope
+import com.example.data.TagEntity
+import com.example.data.TimeBlockEntity
+import com.example.data.TimelineItem
+import com.example.data.UserPreferences
+import com.example.ui.theme.ThemeMode
+import com.example.util.AlertEngine
+import com.example.util.AlertTone
+import com.example.util.DateTimeUtils
+import com.example.util.VoiceLanguage
+import com.example.util.VoiceProfileOption
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+data class FocusTimerState(
+    val block: TimeBlockEntity? = null,
+    val totalSeconds: Int = 0,
+    val remainingSeconds: Int = 0,
+    val isRunning: Boolean = false
+) {
+    val isOpen: Boolean get() = block != null
+    val progress: Float
+        get() = if (totalSeconds > 0) {
+            1f - (remainingSeconds.toFloat() / totalSeconds.toFloat())
+        } else 0f
+}
+
+data class ActiveAlertBanner(
+    val id: String,
+    val title: String,
+    val message: String,
+    val emoji: String,
+    val isPreAlarm: Boolean
+)
+
+data class CadenceUiState(
+    val selectedDateKey: String = DateTimeUtils.todayDateKey(),
+    val todayDateKey: String = DateTimeUtils.todayDateKey(),
+    val currentMinutesOfDay: Int = DateTimeUtils.currentMinutesOfDay(),
+    val tags: List<TagEntity> = emptyList(),
+    val todayBlocks: List<TimeBlockEntity> = emptyList(),
+    val selectedDayBlocks: List<TimeBlockEntity> = emptyList(),
+    val timelineItems: List<TimelineItem> = emptyList(),
+    val activeBlock: TimelineItem.BlockItem? = null,
+    val upcomingBlock: TimelineItem.BlockItem? = null,
+    val selectedDayScheduledMinutes: Int = 0,
+    val selectedDayFreeMinutes: Int = 1440,
+    val selectedDayCompletedCount: Int = 0,
+    val templates: List<DayTemplateUiModel> = emptyList(),
+    val todayAnalytics: AnalyticsSnapshot = AnalyticsSnapshot(),
+    val sevenDayAnalytics: AnalyticsSnapshot = AnalyticsSnapshot(),
+    val preferences: UserPreferences = UserPreferences(),
+    val focusTimer: FocusTimerState = FocusTimerState(),
+    val activeAlertBanner: ActiveAlertBanner? = null,
+    val statusMessage: String? = null
+)
+
+class CadenceViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val database = CadenceDatabase.getInstance(application)
+    private val preferencesRepository = PreferencesRepository(application)
+    private val repository = CadenceRepository(database.cadenceDao(), preferencesRepository)
+    val alertEngine = AlertEngine(application)
+
+    private val _selectedDateKey = MutableStateFlow(DateTimeUtils.todayDateKey())
+    private val _clockTick = MutableStateFlow(
+        Triple(
+            DateTimeUtils.todayDateKey(),
+            DateTimeUtils.currentMinutesOfDay(),
+            DateTimeUtils.currentSecondsOfDay()
+        )
+    )
+    private val _focusTimer = MutableStateFlow(FocusTimerState())
+    private val _activeAlertBanner = MutableStateFlow<ActiveAlertBanner?>(null)
+    private val _statusMessage = MutableStateFlow<String?>(null)
+
+    private val firedAlertKeys = mutableSetOf<String>()
+
+    private data class CoreDataBundle(
+        val tags: List<TagEntity>,
+        val blocks: List<TimeBlockEntity>,
+        val completions: List<BlockCompletionEntity>,
+        val templates: List<DayTemplateUiModel>,
+        val prefs: UserPreferences
+    )
+
+    private val coreDataFlow = combine(
+        repository.tagsFlow,
+        repository.blocksFlow,
+        repository.completionsFlow,
+        repository.templatesFlow,
+        preferencesRepository.preferencesFlow
+    ) { tags, blocks, completions, templates, prefs ->
+        CoreDataBundle(tags, blocks, completions, templates, prefs)
+    }
+
+    val uiState: StateFlow<CadenceUiState> = combine(
+        coreDataFlow,
+        _selectedDateKey,
+        _clockTick,
+        _focusTimer,
+        combine(_activeAlertBanner, _statusMessage) { banner, msg -> banner to msg }
+    ) { core, selectedDate, clock, focusTimer, transient ->
+        val (todayKey, nowMins, nowSecs) = clock
+        val tagsById = core.tags.associateBy { it.id }
+        val completedIds = core.completions.map { it.id }.toSet()
+
+        val selectedBlocks = repository.blocksForDate(core.blocks, selectedDate)
+        val todayBlocks = if (selectedDate == todayKey) {
+            selectedBlocks
+        } else {
+            repository.blocksForDate(core.blocks, todayKey)
+        }
+        val timelineItems = repository.buildTimelineItems(
+            blocks = selectedBlocks,
+            tagsById = tagsById,
+            completedIds = completedIds,
+            dateKey = selectedDate,
+            todayKey = todayKey,
+            nowMinutes = nowMins,
+            nowSecondsOfDay = nowSecs
+        )
+
+        val blockItems = timelineItems.filterIsInstance<TimelineItem.BlockItem>()
+        val activeBlock = blockItems.firstOrNull { it.status == BlockStatus.ACTIVE }
+        val upcomingBlock = blockItems.firstOrNull { it.status == BlockStatus.UPCOMING }
+        val dayScheduled = repository.computeMergedScheduledMinutes(selectedBlocks)
+        val dayCompleted = blockItems.count { it.isCompleted }
+
+        val todayAnalytics = repository.computeAnalytics(
+            dateKeys = listOf(todayKey),
+            allBlocks = core.blocks,
+            tags = core.tags,
+            completedIds = completedIds
+        )
+        val sevenDayAnalytics = repository.computeAnalytics(
+            dateKeys = DateTimeUtils.last7DateKeys(todayKey),
+            allBlocks = core.blocks,
+            tags = core.tags,
+            completedIds = completedIds
+        )
+
+        CadenceUiState(
+            selectedDateKey = selectedDate,
+            todayDateKey = todayKey,
+            currentMinutesOfDay = nowMins,
+            tags = core.tags,
+            todayBlocks = todayBlocks,
+            selectedDayBlocks = selectedBlocks,
+            timelineItems = timelineItems,
+            activeBlock = activeBlock,
+            upcomingBlock = upcomingBlock,
+            selectedDayScheduledMinutes = dayScheduled,
+            selectedDayFreeMinutes = (1440 - dayScheduled).coerceAtLeast(0),
+            selectedDayCompletedCount = dayCompleted,
+            templates = core.templates,
+            todayAnalytics = todayAnalytics,
+            sevenDayAnalytics = sevenDayAnalytics,
+            preferences = core.prefs,
+            focusTimer = focusTimer,
+            activeAlertBanner = transient.first,
+            statusMessage = transient.second
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = CadenceUiState()
+    )
+
+    init {
+        viewModelScope.launch {
+            repository.ensureDefaultDataSeeded()
+        }
+        startLiveLoop()
+    }
+
+    /**
+     * Built-in 1-second active ticker loop:
+     * 1. Keeps live timeline progress & current minute updated.
+     * 2. Drives the interactive Focus Timer countdown.
+     * 3. Checks today's blocks for Pre-Alarm and Start alerts (Chime + Vibrate + Notification + TTS).
+     */
+    private fun startLiveLoop() {
+        viewModelScope.launch {
+            while (isActive) {
+                delay(1000L)
+                val todayKey = DateTimeUtils.todayDateKey()
+                val nowMins = DateTimeUtils.currentMinutesOfDay()
+                val nowSecs = DateTimeUtils.currentSecondsOfDay()
+                _clockTick.value = Triple(todayKey, nowMins, nowSecs)
+
+                tickFocusTimer()
+                checkScheduledAlerts(todayKey, nowMins)
+            }
+        }
+    }
+
+    private fun tickFocusTimer() {
+        val current = _focusTimer.value
+        if (!current.isRunning || current.block == null) return
+        if (current.remainingSeconds > 1) {
+            _focusTimer.update { it.copy(remainingSeconds = it.remainingSeconds - 1) }
+        } else {
+            val finishedBlock = current.block
+            _focusTimer.update { it.copy(remainingSeconds = 0, isRunning = false) }
+            val prefs = uiState.value.preferences
+            alertEngine.triggerCompletionAlert(
+                title = finishedBlock.title,
+                voiceLanguage = prefs.voiceLanguage,
+                alertTone = prefs.selectedTone,
+                preferredVoiceName = prefs.preferredVoiceName
+            )
+            _activeAlertBanner.value = ActiveAlertBanner(
+                id = "focus_done_${System.currentTimeMillis()}",
+                title = "Focus Complete",
+                message = "${finishedBlock.title} timer finished!",
+                emoji = finishedBlock.emoji,
+                isPreAlarm = false
+            )
+        }
+    }
+
+    private fun checkScheduledAlerts(todayKey: String, nowMins: Int) {
+        val state = uiState.value
+        val todayBlocks = state.todayBlocks
+        val prefs = state.preferences
+        val voiceLang = prefs.voiceLanguage
+        val tone = prefs.selectedTone
+        val voiceName = prefs.preferredVoiceName
+
+        todayBlocks.forEach { block ->
+            if (!block.reminderEnabled) return@forEach
+
+            val effectivePreAlarm = if (prefs.enforceGlobalPreAlarm && prefs.globalPreAlarmMinutes > 0) {
+                prefs.globalPreAlarmMinutes
+            } else {
+                block.preAlarmMinutes
+            }
+
+            // Pre-alarm check (rings selected tone BEFORE notification & voice)
+            if (effectivePreAlarm > 0) {
+                val preMinute = block.startMinutes - effectivePreAlarm
+                if (preMinute >= 0 && nowMins == preMinute) {
+                    val key = "pre_${block.id}_${todayKey}_$preMinute"
+                    if (firedAlertKeys.add(key)) {
+                        val msg = alertEngine.buildAnnouncementText(
+                            block.title, isPreAlarm = true, effectivePreAlarm, voiceLang
+                        )
+                        alertEngine.triggerBlockAlert(
+                            title = block.title,
+                            isPreAlarm = true,
+                            preAlarmMinutes = effectivePreAlarm,
+                            sound = block.alertSound,
+                            vibrate = block.alertVibrate,
+                            notification = block.alertNotification,
+                            voice = block.alertVoice,
+                            voiceLanguage = voiceLang,
+                            alertTone = tone,
+                            preferredVoiceName = voiceName
+                        )
+                        _activeAlertBanner.value = ActiveAlertBanner(
+                            id = key,
+                            title = "Upcoming in ${effectivePreAlarm}m",
+                            message = msg,
+                            emoji = block.emoji,
+                            isPreAlarm = true
+                        )
+                    }
+                }
+            }
+
+            // Start time alert check
+            if (nowMins == block.startMinutes) {
+                val key = "start_${block.id}_${todayKey}_${block.startMinutes}"
+                if (firedAlertKeys.add(key)) {
+                    val msg = alertEngine.buildAnnouncementText(
+                        block.title, isPreAlarm = false, 0, voiceLang
+                    )
+                    alertEngine.triggerBlockAlert(
+                        title = block.title,
+                        isPreAlarm = false,
+                        preAlarmMinutes = 0,
+                        sound = block.alertSound,
+                        vibrate = block.alertVibrate,
+                        notification = block.alertNotification,
+                        voice = block.alertVoice,
+                        voiceLanguage = voiceLang,
+                        alertTone = tone,
+                        preferredVoiceName = voiceName
+                    )
+                    _activeAlertBanner.value = ActiveAlertBanner(
+                        id = key,
+                        title = "Time to Start",
+                        message = msg,
+                        emoji = block.emoji,
+                        isPreAlarm = false
+                    )
+                }
+            }
+        }
+    }
+
+    // --- Date Navigation ---
+    fun selectDate(dateKey: String) {
+        _selectedDateKey.value = dateKey
+    }
+
+    fun shiftSelectedDate(deltaDays: Int) {
+        _selectedDateKey.value = DateTimeUtils.addDays(_selectedDateKey.value, deltaDays)
+    }
+
+    fun jumpToToday() {
+        _selectedDateKey.value = DateTimeUtils.todayDateKey()
+    }
+
+    // --- Block Actions ---
+    fun saveBlock(block: TimeBlockEntity) {
+        viewModelScope.launch {
+            repository.saveBlock(block)
+            showMessage("Saved \"${block.title}\"")
+        }
+    }
+
+    fun duplicateBlock(block: TimeBlockEntity) {
+        viewModelScope.launch {
+            repository.duplicateBlock(block)
+            showMessage("Duplicated \"${block.title}\"")
+        }
+    }
+
+    fun deleteBlock(block: TimeBlockEntity) {
+        viewModelScope.launch {
+            repository.deleteBlock(block.id)
+            showMessage("Deleted \"${block.title}\"")
+        }
+    }
+
+    fun toggleBlockCompletion(item: TimelineItem.BlockItem) {
+        viewModelScope.launch {
+            repository.toggleBlockCompletion(
+                blockId = item.block.id,
+                dateKey = uiState.value.selectedDateKey,
+                currentlyCompleted = item.isCompleted
+            )
+        }
+    }
+
+    // --- Quick Shift / Delay ---
+    fun applyQuickShift(
+        scope: ShiftScope,
+        deltaMinutes: Int,
+        selectedIds: Set<String>
+    ) {
+        if (deltaMinutes == 0) return
+        viewModelScope.launch {
+            val state = uiState.value
+            val blocksOnDate = state.selectedDayBlocks
+            val isToday = state.selectedDateKey == state.todayDateKey
+            val targets = when (scope) {
+                ShiftScope.ALL -> blocksOnDate
+                ShiftScope.REMAINING -> {
+                    if (isToday) {
+                        blocksOnDate.filter { it.endMinutes > state.currentMinutesOfDay }
+                    } else {
+                        blocksOnDate
+                    }
+                }
+                ShiftScope.SELECTED -> blocksOnDate.filter { selectedIds.contains(it.id) }
+            }
+            if (targets.isEmpty()) {
+                showMessage("No matching blocks to shift.")
+                return@launch
+            }
+            repository.shiftBlocks(targets, deltaMinutes)
+            val sign = if (deltaMinutes > 0) "+" else ""
+            showMessage("Shifted ${targets.size} block(s) by ${sign}${deltaMinutes}m")
+        }
+    }
+
+    // --- Day Templates ---
+    fun saveCurrentDayAsTemplate(name: String, description: String, emoji: String) {
+        val blocks = uiState.value.selectedDayBlocks
+        if (blocks.isEmpty()) {
+            showMessage("Add at least one block before saving a Day Template.")
+            return
+        }
+        viewModelScope.launch {
+            repository.saveDayAsTemplate(name, description, emoji, blocks)
+            showMessage("Saved template \"$name\" (${blocks.size} blocks)")
+        }
+    }
+
+    fun applyTemplateToDate(
+        template: DayTemplateUiModel,
+        targetDateKey: String,
+        replaceExistingOneTime: Boolean
+    ) {
+        viewModelScope.launch {
+            repository.applyTemplateToDate(template, targetDateKey, replaceExistingOneTime)
+            _selectedDateKey.value = targetDateKey
+            showMessage("Applied \"${template.entity.name}\" to ${DateTimeUtils.formatDateHeader(targetDateKey)}")
+        }
+    }
+
+    fun applyTemplateToWeekdays(
+        template: DayTemplateUiModel,
+        weekdays: Set<Int>,
+        startDateKey: String
+    ) {
+        viewModelScope.launch {
+            repository.applyTemplateToWeekdays(template, weekdays, startDateKey)
+            val labels = weekdays.sorted().joinToString(", ") { DateTimeUtils.weekdayLabelShort(it) }
+            showMessage("Scheduled \"${template.entity.name}\" on $labels")
+        }
+    }
+
+    fun deleteTemplate(template: DayTemplateUiModel) {
+        viewModelScope.launch {
+            repository.deleteTemplate(template.entity.id)
+            showMessage("Deleted template \"${template.entity.name}\"")
+        }
+    }
+
+    // --- Tag Management ---
+    fun saveTag(id: String?, name: String, emoji: String, colorHex: String) {
+        viewModelScope.launch {
+            val trimmed = name.trim()
+            if (trimmed.isEmpty()) return@launch
+            val existing = uiState.value.tags.firstOrNull { it.id == id }
+            val tag = TagEntity(
+                id = id ?: "tag_${UUID.randomUUID().toString().take(8)}",
+                name = trimmed,
+                emoji = emoji.ifBlank { "🏷️" },
+                colorHex = colorHex,
+                isDefault = existing?.isDefault ?: false,
+                sortOrder = existing?.sortOrder ?: uiState.value.tags.size
+            )
+            repository.saveTag(tag)
+            showMessage("Saved tag \"$trimmed\"")
+        }
+    }
+
+    fun deleteTag(tag: TagEntity) {
+        viewModelScope.launch {
+            if (uiState.value.tags.size <= 1) {
+                showMessage("Keep at least one tag.")
+                return@launch
+            }
+            repository.deleteTag(tag.id)
+            showMessage("Removed tag \"${tag.name}\"")
+        }
+    }
+
+    // --- Focus Timer ---
+    fun openFocusTimer(block: TimeBlockEntity) {
+        val state = uiState.value
+        val isToday = state.selectedDateKey == state.todayDateKey
+        val seconds = if (isToday && state.currentMinutesOfDay in block.startMinutes until block.endMinutes) {
+            ((block.endMinutes - state.currentMinutesOfDay) * 60).coerceAtLeast(60)
+        } else {
+            block.durationMinutes * 60
+        }
+        _focusTimer.value = FocusTimerState(
+            block = block,
+            totalSeconds = seconds,
+            remainingSeconds = seconds,
+            isRunning = true
+        )
+    }
+
+    fun closeFocusTimer() {
+        _focusTimer.value = FocusTimerState()
+    }
+
+    fun toggleFocusTimerRunning() {
+        _focusTimer.update {
+            if (it.remainingSeconds == 0) {
+                it.copy(remainingSeconds = it.totalSeconds, isRunning = true)
+            } else {
+                it.copy(isRunning = !it.isRunning)
+            }
+        }
+    }
+
+    fun resetFocusTimer() {
+        _focusTimer.update {
+            it.copy(remainingSeconds = it.totalSeconds, isRunning = false)
+        }
+    }
+
+    fun extendFocusTimer(extraMinutes: Int) {
+        val addSec = extraMinutes * 60
+        _focusTimer.update {
+            it.copy(
+                totalSeconds = it.totalSeconds + addSec,
+                remainingSeconds = it.remainingSeconds + addSec
+            )
+        }
+    }
+
+    fun markFocusBlockComplete() {
+        val block = _focusTimer.value.block ?: return
+        viewModelScope.launch {
+            repository.toggleBlockCompletion(
+                blockId = block.id,
+                dateKey = uiState.value.selectedDateKey,
+                currentlyCompleted = false
+            )
+            val prefs = uiState.value.preferences
+            alertEngine.triggerCompletionAlert(
+                title = block.title,
+                voiceLanguage = prefs.voiceLanguage,
+                alertTone = prefs.selectedTone,
+                preferredVoiceName = prefs.preferredVoiceName
+            )
+            _focusTimer.value = FocusTimerState()
+            showMessage("Completed \"${block.title}\"!")
+        }
+    }
+
+    // --- Preferences & Alert Testing ---
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { preferencesRepository.setThemeMode(mode) }
+    }
+
+    fun setVoiceLanguage(language: VoiceLanguage) {
+        viewModelScope.launch {
+            preferencesRepository.setVoiceLanguage(language)
+            showMessage("Voice set to ${language.displayName}")
+        }
+    }
+
+    fun setAlertTone(tone: AlertTone) {
+        viewModelScope.launch {
+            preferencesRepository.setAlertTone(tone)
+            alertEngine.previewTone(tone)
+            showMessage("Pre-notification tone: ${tone.displayName}")
+        }
+    }
+
+    fun setGlobalPreAlarmMinutes(minutes: Int) {
+        viewModelScope.launch {
+            preferencesRepository.setGlobalPreAlarmMinutes(minutes)
+            showMessage(
+                if (minutes == 0) "Global pre-alarm set to exact start time"
+                else "Pre-alarm set to ${minutes}m before every block"
+            )
+        }
+    }
+
+    fun setEnforceGlobalPreAlarm(enforce: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setEnforceGlobalPreAlarm(enforce)
+        }
+    }
+
+    fun setPreferredVoiceName(voiceName: String) {
+        viewModelScope.launch {
+            preferencesRepository.setPreferredVoiceName(voiceName)
+            val lang = uiState.value.preferences.voiceLanguage
+            val sample = if (lang == VoiceLanguage.HI_IN) "नमस्ते, यह आपकी नई आवाज़ है।" else "Hi there, this is your selected voice."
+            alertEngine.speak(sample, lang, voiceName)
+        }
+    }
+
+    fun getAvailableVoices(language: VoiceLanguage): List<VoiceProfileOption> {
+        return alertEngine.getRealisticVoicesForLanguage(language)
+    }
+
+    fun setUse24HourFormat(use24h: Boolean) {
+        viewModelScope.launch { preferencesRepository.setUse24HourFormat(use24h) }
+    }
+
+    fun testVoiceAndSound() {
+        val prefs = uiState.value.preferences
+        alertEngine.testVoiceAndSound(
+            voiceLanguage = prefs.voiceLanguage,
+            alertTone = prefs.selectedTone,
+            preferredVoiceName = prefs.preferredVoiceName
+        )
+        val preview = alertEngine.buildAnnouncementText("Deep Study", isPreAlarm = true, prefs.globalPreAlarmMinutes.coerceAtLeast(5), prefs.voiceLanguage)
+        _activeAlertBanner.value = ActiveAlertBanner(
+            id = "test_${System.currentTimeMillis()}",
+            title = "${prefs.selectedTone.emoji} ${prefs.selectedTone.displayName} + ${prefs.voiceLanguage.displayName}",
+            message = preview,
+            emoji = "🔔",
+            isPreAlarm = true
+        )
+    }
+
+    fun dismissAlertBanner() {
+        _activeAlertBanner.value = null
+    }
+
+    // --- JSON Export / Import ---
+    suspend fun generateBackupJson(): String = repository.exportToJson()
+
+    fun importBackupJson(json: String) {
+        viewModelScope.launch {
+            val result = repository.importFromJson(json)
+            result.fold(
+                onSuccess = { showMessage(it) },
+                onFailure = { showMessage(it.message ?: "Failed to import JSON") }
+            )
+        }
+    }
+
+    fun showMessage(msg: String) {
+        _statusMessage.value = msg
+    }
+
+    fun clearMessage() {
+        _statusMessage.value = null
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        alertEngine.shutdown()
+    }
+}

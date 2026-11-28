@@ -1,0 +1,253 @@
+package com.example.data
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+import com.squareup.moshi.JsonClass
+import java.util.UUID
+
+enum class RepeatType(val label: String) {
+    ONE_TIME("One-time Event"),
+    DAILY("Daily"),
+    WEEKLY("Weekly"),
+    CUSTOM_INTERVAL("Custom Interval");
+
+    companion object {
+        fun fromString(value: String?): RepeatType {
+            return entries.firstOrNull { it.name == value } ?: ONE_TIME
+        }
+    }
+}
+
+enum class BlockStatus {
+    PAST,
+    ACTIVE,
+    UPCOMING,
+    SCHEDULED
+}
+
+enum class ShiftScope(val label: String) {
+    REMAINING("Remaining blocks"),
+    ALL("All blocks on date"),
+    SELECTED("Selected blocks")
+}
+
+@Entity(tableName = "tags")
+data class TagEntity(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val emoji: String,
+    val colorHex: String,
+    val isDefault: Boolean = false,
+    val sortOrder: Int = 0
+)
+
+@Entity(tableName = "time_blocks")
+data class TimeBlockEntity(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val startMinutes: Int,
+    val endMinutes: Int,
+    val tagId: String,
+    val emoji: String,
+    val colorHex: String,
+    val notes: String = "",
+    val repeatType: String = RepeatType.ONE_TIME.name,
+    val dateKey: String,
+    val weeklyDaysCsv: String = "1,2,3,4,5",
+    val intervalDays: Int = 2,
+    val reminderEnabled: Boolean = true,
+    val preAlarmMinutes: Int = 5,
+    val alertSound: Boolean = true,
+    val alertVibrate: Boolean = true,
+    val alertNotification: Boolean = true,
+    val alertVoice: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis()
+) {
+    val durationMinutes: Int
+        get() = (endMinutes - startMinutes).coerceAtLeast(1)
+
+    fun parsedRepeatType(): RepeatType = RepeatType.fromString(repeatType)
+
+    fun parsedWeeklyDays(): Set<Int> {
+        return weeklyDaysCsv
+            .split(",")
+            .mapNotNull { it.trim().toIntOrNull() }
+            .filter { it in 1..7 }
+            .toSet()
+    }
+}
+
+@Entity(tableName = "block_completions")
+data class BlockCompletionEntity(
+    @PrimaryKey val id: String,
+    val blockId: String,
+    val dateKey: String,
+    val completedAt: Long = System.currentTimeMillis()
+) {
+    companion object {
+        fun makeId(blockId: String, dateKey: String): String = "${blockId}_${dateKey}"
+    }
+}
+
+@Entity(tableName = "day_templates")
+data class DayTemplateEntity(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val description: String = "",
+    val emoji: String = "📋",
+    val blocksJson: String = "[]",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@JsonClass(generateAdapter = true)
+data class TemplateBlockDto(
+    val title: String,
+    val startMinutes: Int,
+    val endMinutes: Int,
+    val tagId: String,
+    val emoji: String,
+    val colorHex: String,
+    val notes: String = "",
+    val reminderEnabled: Boolean = true,
+    val preAlarmMinutes: Int = 5,
+    val alertSound: Boolean = true,
+    val alertVibrate: Boolean = true,
+    val alertNotification: Boolean = true,
+    val alertVoice: Boolean = true
+)
+
+@JsonClass(generateAdapter = true)
+data class TemplateBlockListWrapper(
+    val blocks: List<TemplateBlockDto> = emptyList()
+)
+
+data class DayTemplateUiModel(
+    val entity: DayTemplateEntity,
+    val blocks: List<TemplateBlockDto>
+) {
+    val totalMinutes: Int
+        get() = blocks.sumOf { (it.endMinutes - it.startMinutes).coerceAtLeast(0) }
+}
+
+sealed interface TimelineItem {
+    data class BlockItem(
+        val block: TimeBlockEntity,
+        val tag: TagEntity?,
+        val status: BlockStatus,
+        val isCompleted: Boolean,
+        val progressFraction: Float = 0f,
+        val remainingMinutes: Int = 0,
+        val remainingSeconds: Int = 0
+    ) : TimelineItem
+
+    data class FreeGapItem(
+        val startMinutes: Int,
+        val endMinutes: Int
+    ) : TimelineItem {
+        val durationMinutes: Int get() = (endMinutes - startMinutes).coerceAtLeast(0)
+    }
+}
+
+data class TagStatItem(
+    val tag: TagEntity,
+    val minutes: Int,
+    val percentageOfScheduled: Float
+)
+
+data class DailyBarStat(
+    val dateKey: String,
+    val shortDayLabel: String,
+    val scheduledMinutes: Int,
+    val freeMinutes: Int,
+    val tagMinutes: List<Pair<String, Int>>
+)
+
+data class AnalyticsSnapshot(
+    val totalScheduledMinutes: Int = 0,
+    val totalFreeMinutes: Int = 1440,
+    val totalBlocksCount: Int = 0,
+    val completedBlocksCount: Int = 0,
+    val tagStats: List<TagStatItem> = emptyList(),
+    val dailyBars: List<DailyBarStat> = emptyList()
+)
+
+// JSON Backup & Restore Schema (Moshi codegen)
+@JsonClass(generateAdapter = true)
+data class BackupTagDto(
+    val id: String,
+    val name: String,
+    val emoji: String,
+    val colorHex: String,
+    val isDefault: Boolean = false,
+    val sortOrder: Int = 0
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupBlockDto(
+    val id: String,
+    val title: String,
+    val startMinutes: Int,
+    val endMinutes: Int,
+    val tagId: String,
+    val emoji: String,
+    val colorHex: String,
+    val notes: String = "",
+    val repeatType: String = "ONE_TIME",
+    val dateKey: String,
+    val weeklyDaysCsv: String = "1,2,3,4,5",
+    val intervalDays: Int = 2,
+    val reminderEnabled: Boolean = true,
+    val preAlarmMinutes: Int = 5,
+    val alertSound: Boolean = true,
+    val alertVibrate: Boolean = true,
+    val alertNotification: Boolean = true,
+    val alertVoice: Boolean = true,
+    val createdAt: Long = 0L
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupCompletionDto(
+    val id: String,
+    val blockId: String,
+    val dateKey: String,
+    val completedAt: Long = 0L
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupTemplateDto(
+    val id: String,
+    val name: String,
+    val description: String = "",
+    val emoji: String = "📋",
+    val blocks: List<TemplateBlockDto> = emptyList(),
+    val createdAt: Long = 0L
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupPreferencesDto(
+    val themeMode: String = "SYSTEM",
+    val voiceLanguage: String = "EN_US",
+    val selectedTone: String = "MARIMBA_CHIME",
+    val globalPreAlarmMinutes: Int = 5,
+    val enforceGlobalPreAlarm: Boolean = true,
+    val use24HourFormat: Boolean = false
+)
+
+@JsonClass(generateAdapter = true)
+data class CadenceBackupPayload(
+    val schemaVersion: Int = 1,
+    val appName: String = "Cadence",
+    val exportedAt: Long = System.currentTimeMillis(),
+    val tags: List<BackupTagDto> = emptyList(),
+    val blocks: List<BackupBlockDto> = emptyList(),
+    val completions: List<BackupCompletionDto> = emptyList(),
+    val templates: List<BackupTemplateDto> = emptyList(),
+    val preferences: BackupPreferencesDto? = null
+)
+
+val CuratedEmojis = listOf(
+    "📚", "💻", "🏃", "🧘", "☕", "🎯",
+    "📝", "🎨", "🍽️", "😴", "📱", "🎧",
+    "🧠", "🔬", "📖", "🏋️", "🚶", "🧹",
+    "💬", "🛒", "🎸", "🚀", "🌿", "⏰"
+)
