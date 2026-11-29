@@ -25,6 +25,7 @@ import com.example.util.AlertTone
 import com.example.util.DateTimeUtils
 import com.example.util.VoiceLanguage
 import com.example.util.VoiceProfileOption
+import com.example.widget.CadenceWidgetProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -270,6 +271,7 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
         val state = uiState.value
         val todayBlocks = state.todayBlocks
         val prefs = state.preferences
+        if (prefs.isDateMuted(todayKey)) return
         val voiceLang = prefs.voiceLanguage
         val tone = prefs.selectedTone
         val voiceName = prefs.preferredVoiceName
@@ -289,7 +291,8 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
             val useVoiceOnly = prefs.voiceAlertEnabled
             val blockAudioAllowed = block.alertSound || block.alertVoice
             val effectiveVoice = useVoiceOnly && blockAudioAllowed
-            val effectiveSound = !useVoiceOnly && blockAudioAllowed && (prefs.chimeEnabled || prefs.systemRingtoneEnabled)
+            val effectiveSound = !useVoiceOnly && blockAudioAllowed &&
+                (block.customToneUri.isNotBlank() || prefs.chimeEnabled || prefs.systemRingtoneEnabled)
 
             if (effectivePreAlarm > 0) {
                 val preMinute = block.startMinutes - effectivePreAlarm
@@ -312,7 +315,8 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
                             preferredVoiceName = voiceName,
                             systemRingtoneEnabled = prefs.systemRingtoneEnabled,
                             systemRingtoneUri = prefs.systemRingtoneUri,
-                            flashEnabled = prefs.flashAlertEnabled
+                            flashEnabled = prefs.flashAlertEnabled,
+                            customToneUriOverride = block.customToneUri
                         )
                         _activeAlertBanner.value = ActiveAlertBanner(
                             id = key,
@@ -345,7 +349,8 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
                         preferredVoiceName = voiceName,
                         systemRingtoneEnabled = prefs.systemRingtoneEnabled,
                         systemRingtoneUri = prefs.systemRingtoneUri,
-                        flashEnabled = prefs.flashAlertEnabled
+                        flashEnabled = prefs.flashAlertEnabled,
+                        customToneUriOverride = block.customToneUri
                     )
                     _activeAlertBanner.value = ActiveAlertBanner(
                         id = key,
@@ -407,6 +412,24 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
                 blockId = item.block.id,
                 dateKey = uiState.value.selectedDateKey,
                 currentlyCompleted = item.isCompleted
+            )
+            CadenceWidgetProvider.requestUpdate(getApplication())
+        }
+    }
+
+    fun toggleMuteDate(dateKey: String) {
+        viewModelScope.launch {
+            val currentlyMuted = uiState.value.preferences.isDateMuted(dateKey)
+            val nextKey = if (currentlyMuted) "" else dateKey
+            preferencesRepository.setMutedDateKey(nextKey)
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
+            CadenceWidgetProvider.requestUpdate(getApplication())
+            showMessage(
+                if (currentlyMuted) {
+                    "Alarms resumed for ${DateTimeUtils.formatDateHeader(dateKey)}"
+                } else {
+                    "Holiday mode ON — Alarms paused for ${DateTimeUtils.formatDateHeader(dateKey)}"
+                }
             )
         }
     }
@@ -511,6 +534,21 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
             RoutineAlarmScheduler.rescheduleAll(getApplication())
             val labels = weekdays.sorted().joinToString(", ") { DateTimeUtils.weekdayLabelShort(it) }
             showMessage("Scheduled \"${template.entity.name}\" on $labels")
+        }
+    }
+
+    fun syncTemplateToSchedule(template: DayTemplateUiModel) {
+        viewModelScope.launch {
+            val syncedCount = repository.syncTemplateToSchedule(template)
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
+            CadenceWidgetProvider.requestUpdate(getApplication())
+            showMessage(
+                if (syncedCount > 0) {
+                    "Synced \"${template.entity.name}\" ($syncedCount schedule blocks updated)"
+                } else {
+                    "Apply \"${template.entity.name}\" to Schedule first before syncing"
+                }
+            )
         }
     }
 

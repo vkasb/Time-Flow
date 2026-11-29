@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,7 +39,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.LocalOffer
@@ -72,6 +77,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -85,6 +91,7 @@ import com.example.data.TagEntity
 import com.example.data.TemplateBlockDto
 import com.example.ui.components.CadenceTimePickerDialog
 import com.example.ui.theme.parseHexColor
+import com.example.util.AlertEngine
 import com.example.util.DateTimeUtils
 
 /**
@@ -101,6 +108,8 @@ fun TemplateDetailScreen(
     onToggleBlockAlert: (index: Int) -> Unit,
     onRenameTemplate: (name: String, desc: String, emoji: String) -> Unit,
     onApplyTemplate: () -> Unit,
+    onSyncToSchedule: () -> Unit,
+    appliedCount: Int,
     onDeleteTemplate: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -156,47 +165,74 @@ fun TemplateDetailScreen(
                 )
             }
 
-            Box {
-                IconButton(
-                    onClick = { menuExpanded = true },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("template_detail_menu_button")
-                ) {
-                    Icon(
-                        Icons.Default.MoreVert,
-                        contentDescription = "Template actions",
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (appliedCount > 0) {
+                    TextButton(
+                        onClick = onSyncToSchedule,
+                        modifier = Modifier.testTag("template_detail_sync_button")
+                    ) {
+                        Icon(
+                            Icons.Default.Sync,
+                            contentDescription = "Sync changes to schedule",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Sync", fontWeight = FontWeight.SemiBold)
+                    }
                 }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Apply Template") },
-                        leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-                        onClick = {
-                            menuExpanded = false
-                            onApplyTemplate()
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("template_detail_menu_button")
+                    ) {
+                        Icon(
+                            Icons.Default.MoreVert,
+                            contentDescription = "Template actions",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Apply Template") },
+                            leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                            onClick = {
+                                menuExpanded = false
+                                onApplyTemplate()
+                            }
+                        )
+                        if (appliedCount > 0) {
+                            DropdownMenuItem(
+                                text = { Text("Sync Edits to Schedule ($appliedCount)") },
+                                leadingIcon = { Icon(Icons.Default.Sync, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onSyncToSchedule()
+                                }
+                            )
                         }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Rename / Edit Info") },
-                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                        onClick = {
-                            menuExpanded = false
-                            showRenameDialog = true
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Delete Template", color = MaterialTheme.colorScheme.error) },
-                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                        onClick = {
-                            menuExpanded = false
-                            onDeleteTemplate()
-                        }
-                    )
+                        DropdownMenuItem(
+                            text = { Text("Rename / Edit Info") },
+                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                showRenameDialog = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete Template", color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                            onClick = {
+                                menuExpanded = false
+                                onDeleteTemplate()
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -398,11 +434,25 @@ fun TemplateDetailScreen(
                                         )
                                     }
 
-                                    Text(
-                                        text = DateTimeUtils.formatDuration(durationMins),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = DateTimeUtils.formatDuration(durationMins),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (dto.customToneTitle.isNotBlank()) {
+                                            Text(
+                                                text = "♪ ${dto.customToneTitle}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -478,6 +528,28 @@ fun TemplateBlockEditorScreen(
     var alertSound by remember { mutableStateOf(initialBlock?.alertSound ?: true) }
     var alertVibrate by remember { mutableStateOf(initialBlock?.alertVibrate ?: true) }
     var alertVoice by remember { mutableStateOf(initialBlock?.alertVoice ?: true) }
+    var customToneUri by remember { mutableStateOf(initialBlock?.customToneUri ?: "") }
+    var customToneTitle by remember { mutableStateOf(initialBlock?.customToneTitle ?: "") }
+
+    val context = LocalContext.current
+    val tonePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+            }
+            val uriStr = uri.toString()
+            customToneUri = uriStr
+            customToneTitle = AlertEngine.getInstance(context).getRingtoneTitle(uriStr)
+            alertSound = true
+            alertVoice = false
+        }
+    }
 
     var showStartPicker by remember { mutableStateOf(false) }
     var showEndPicker by remember { mutableStateOf(false) }
@@ -554,7 +626,9 @@ fun TemplateBlockEditorScreen(
                                 alertSound = alertSound && reminderEnabled,
                                 alertVibrate = alertVibrate && reminderEnabled,
                                 alertNotification = reminderEnabled,
-                                alertVoice = alertVoice && reminderEnabled
+                                alertVoice = alertVoice && reminderEnabled,
+                                customToneUri = customToneUri,
+                                customToneTitle = customToneTitle
                             )
                         )
                     },
@@ -955,6 +1029,50 @@ fun TemplateBlockEditorScreen(
                                 ) {
                                     Text("Vibrate", style = MaterialTheme.typography.bodySmall)
                                     Switch(checked = alertVibrate, onCheckedChange = { alertVibrate = it })
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.MusicNote,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Custom Tone File",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = customToneTitle.ifBlank { "Global alarm tone" },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (customToneUri.isNotBlank()) {
+                                        IconButton(
+                                            onClick = {
+                                                customToneUri = ""
+                                                customToneTitle = ""
+                                            },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Icon(Icons.Default.Close, contentDescription = "Clear tone", modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                    TextButton(
+                                        onClick = { tonePickerLauncher.launch(arrayOf("audio/*")) },
+                                        modifier = Modifier.testTag("tpl_block_pick_tone_button")
+                                    ) {
+                                        Text(if (customToneUri.isBlank()) "Pick File" else "Change")
+                                    }
                                 }
                             }
                         }

@@ -17,7 +17,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LedgerTransactionEntity::class,
         LedgerReminderEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class CadenceDatabase : RoomDatabase() {
@@ -89,6 +89,13 @@ abstract class CadenceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `time_blocks` ADD COLUMN `customToneUri` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `time_blocks` ADD COLUMN `customToneTitle` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): CadenceDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -96,7 +103,7 @@ abstract class CadenceDatabase : RoomDatabase() {
                     CadenceDatabase::class.java,
                     "cadence_routine_db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

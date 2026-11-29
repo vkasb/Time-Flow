@@ -108,6 +108,13 @@ class AlertEngine(private val context: Context) {
     private val _isPlayingAudio = MutableStateFlow(false)
     val isPlayingAudio: StateFlow<Boolean> = _isPlayingAudio.asStateFlow()
 
+    private val _alarmDismissSignal = MutableStateFlow(0L)
+    val alarmDismissSignal: StateFlow<Long> = _alarmDismissSignal.asStateFlow()
+
+    fun notifyAlarmDismissed() {
+        _alarmDismissSignal.value = System.currentTimeMillis()
+    }
+
     @Volatile
     private var pendingSpeech: Triple<String, VoiceLanguage, String?>? = null
 
@@ -379,7 +386,8 @@ class AlertEngine(private val context: Context) {
         preferredVoiceName: String? = null,
         systemRingtoneEnabled: Boolean = false,
         systemRingtoneUri: String = "",
-        flashEnabled: Boolean = false
+        flashEnabled: Boolean = false,
+        customToneUriOverride: String = ""
     ) {
         scope.launch {
             triggerBlockAlertBlocking(
@@ -395,7 +403,8 @@ class AlertEngine(private val context: Context) {
                 preferredVoiceName = preferredVoiceName,
                 systemRingtoneEnabled = systemRingtoneEnabled,
                 systemRingtoneUri = systemRingtoneUri,
-                flashEnabled = flashEnabled
+                flashEnabled = flashEnabled,
+                customToneUriOverride = customToneUriOverride
             )
         }
     }
@@ -418,7 +427,8 @@ class AlertEngine(private val context: Context) {
         customSpoken: String? = null,
         customNotifTitle: String? = null,
         notificationId: Int = title.hashCode(),
-        postNotif: Boolean = true
+        postNotif: Boolean = true,
+        customToneUriOverride: String = ""
     ) {
         val message = customSpoken ?: buildAnnouncementText(title, isPreAlarm, preAlarmMinutes, voiceLanguage)
         val notifTitle = customNotifTitle ?: if (isPreAlarm) "Upcoming in ${preAlarmMinutes}m" else "Time to Start"
@@ -436,14 +446,14 @@ class AlertEngine(private val context: Context) {
 
         // STRICT MUTUAL EXCLUSIVITY:
         // If voice mode is selected -> ONLY speak TTS (never tone/ringtone).
-        // Else if sound mode is enabled -> ONLY play selected full tone/file or chime (never TTS).
+        // Else if sound mode is enabled -> ONLY play per-block custom tone OR global tone/file/chime (never TTS).
         if (voice) {
             speakAndAwait(message, voiceLanguage, preferredVoiceName)
         } else if (sound) {
-            if (systemRingtoneEnabled) {
-                playSystemRingtoneSync(systemRingtoneUri)
-            } else {
-                playToneSync(tone = alertTone, isPreAlarm = isPreAlarm)
+            when {
+                customToneUriOverride.isNotBlank() -> playSystemRingtoneSync(customToneUriOverride)
+                systemRingtoneEnabled -> playSystemRingtoneSync(systemRingtoneUri)
+                else -> playToneSync(tone = alertTone, isPreAlarm = isPreAlarm)
             }
         }
     }
@@ -899,7 +909,8 @@ class AlertEngine(private val context: Context) {
         body: String,
         notificationId: Int,
         isAlarm: Boolean = true,
-        includeStopAction: Boolean = false
+        includeStopAction: Boolean = false,
+        fullScreenTargetIntent: PendingIntent? = null
     ): Notification {
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -910,6 +921,7 @@ class AlertEngine(private val context: Context) {
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val resolvedFullScreen = fullScreenTargetIntent ?: openPendingIntent
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
@@ -920,11 +932,11 @@ class AlertEngine(private val context: Context) {
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setDefaults(NotificationCompat.DEFAULT_LIGHTS)
-            .setContentIntent(openPendingIntent)
+            .setContentIntent(resolvedFullScreen)
             .setAutoCancel(true)
 
         if (isAlarm) {
-            builder.setFullScreenIntent(openPendingIntent, true)
+            builder.setFullScreenIntent(resolvedFullScreen, true)
         }
 
         if (includeStopAction) {
@@ -935,7 +947,7 @@ class AlertEngine(private val context: Context) {
                 stopIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            builder.addAction(0, "Stop Tone", stopPendingIntent)
+            builder.addAction(0, "Stop Alarm", stopPendingIntent)
         }
 
         return builder.build()

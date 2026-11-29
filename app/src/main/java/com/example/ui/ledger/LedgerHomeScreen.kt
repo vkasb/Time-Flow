@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -71,6 +72,7 @@ import com.example.data.PartyLedgerSummary
 import com.example.ui.theme.MonoTimeStyle
 import com.example.util.CurrencyUtils
 import com.example.util.DateTimeUtils
+import com.example.util.LedgerPdfGenerator
 import com.example.util.WhatsAppHelper
 import com.example.viewmodel.LedgerUiState
 import kotlin.math.abs
@@ -544,7 +546,7 @@ private fun PartyLedgerDetailView(
                             }
                         }
 
-                        // Quick Actions: WhatsApp, Statement, Reminder
+                        // Quick Actions: WhatsApp, PDF, Receipt, Reminder
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -555,36 +557,64 @@ private fun PartyLedgerDetailView(
                                     val ok = WhatsAppHelper.openWhatsAppOrShare(context, party.phone, msg)
                                     if (!ok) onFeedback("Could not open WhatsApp")
                                 },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
                                     .testTag("party_whatsapp_button")
                             ) {
-                                Icon(Icons.Default.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("WhatsApp", maxLines = 1)
+                                Text("WhatsApp", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             OutlinedButton(
+                                onClick = {
+                                    val ok = LedgerPdfGenerator.sharePartyStatementPdf(
+                                        context = context,
+                                        summary = summary,
+                                        transactions = transactions,
+                                        use24h = use24h
+                                    )
+                                    if (!ok) onFeedback("Could not generate PDF statement")
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("party_pdf_statement_button")
+                            ) {
+                                Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("PDF", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
                                 onClick = onOpenStatementReceipt,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
                                     .testTag("party_statement_button")
                             ) {
-                                Icon(Icons.Default.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.ReceiptLong, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Receipt", maxLines = 1)
+                                Text("Receipt", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             OutlinedButton(
                                 onClick = onOpenAddReminder,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
                                     .testTag("party_reminder_button")
                             ) {
-                                Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Remind", maxLines = 1)
+                                Text("Remind", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }

@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,6 +29,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Remove
@@ -60,9 +64,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -73,6 +79,7 @@ import com.example.data.TimeBlockEntity
 import com.example.ui.theme.CuratedColorHexes
 import com.example.ui.theme.MonoTimeStyle
 import com.example.ui.theme.parseHexColor
+import com.example.util.AlertEngine
 import com.example.util.DateTimeUtils
 import java.util.UUID
 
@@ -132,6 +139,28 @@ fun BlockEditorSheet(
     var alertVibrate by remember { mutableStateOf(initialBlock?.alertVibrate ?: true) }
     var alertNotification by remember { mutableStateOf(initialBlock?.alertNotification ?: true) }
     var alertVoice by remember { mutableStateOf(initialBlock?.alertVoice ?: true) }
+    var customToneUri by remember { mutableStateOf(initialBlock?.customToneUri ?: "") }
+    var customToneTitle by remember { mutableStateOf(initialBlock?.customToneTitle ?: "") }
+
+    val context = LocalContext.current
+    val tonePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+            }
+            val uriStr = uri.toString()
+            customToneUri = uriStr
+            customToneTitle = AlertEngine.getInstance(context).getRingtoneTitle(uriStr)
+            alertSound = true
+            alertVoice = false
+        }
+    }
 
     var showStartPicker by remember { mutableStateOf(false) }
     var showEndPicker by remember { mutableStateOf(false) }
@@ -584,6 +613,59 @@ fun BlockEditorSheet(
                             label = { Text(stringResource(R.string.alert_notification)) }
                         )
                     }
+
+                    // Per-block Custom Tone Picker
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.MusicNote,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Custom Block Tone (Optional)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = customToneTitle.ifBlank { "Use global alarm tone" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (customToneUri.isNotBlank()) {
+                                IconButton(
+                                    onClick = {
+                                        customToneUri = ""
+                                        customToneTitle = ""
+                                    },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear custom tone", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            TextButton(
+                                onClick = { tonePickerLauncher.launch(arrayOf("audio/*")) },
+                                modifier = Modifier.testTag("block_pick_custom_tone_button")
+                            ) {
+                                Text(if (customToneUri.isBlank()) "Pick File" else "Change")
+                            }
+                        }
+                    }
                 }
             }
 
@@ -655,6 +737,8 @@ fun BlockEditorSheet(
                             alertVibrate = alertVibrate,
                             alertNotification = alertNotification,
                             alertVoice = alertVoice,
+                            customToneUri = customToneUri,
+                            customToneTitle = customToneTitle,
                             sourceTemplateId = initialBlock?.sourceTemplateId,
                             createdAt = initialBlock?.createdAt ?: System.currentTimeMillis()
                         )

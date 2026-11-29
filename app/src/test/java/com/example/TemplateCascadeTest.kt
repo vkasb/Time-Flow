@@ -164,4 +164,86 @@ class TemplateCascadeTest {
         assertEquals(2, applied.size)
         assertTrue(applied.none { it.tagId == TemplateBlockDto.EMPTY_TIME_TAG_ID })
     }
+
+    @Test
+    fun template_live_sync_updates_applied_blocks_and_preserves_schedule_and_custom_tone() = runBlocking {
+        val tplId = "tpl_sync_test"
+        repository.saveCustomTemplate(
+            existingId = tplId,
+            name = "School Winter",
+            description = "Bell schedule",
+            emoji = "🔔",
+            blocks = listOf(
+                TemplateBlockDto(
+                    title = "Period 1",
+                    startMinutes = 540,
+                    endMinutes = 580,
+                    tagId = "tag_study",
+                    emoji = "📚",
+                    colorHex = "#1D4ED8",
+                    customToneUri = "content://media/audio/bell1",
+                    customToneTitle = "school_bell.mp3"
+                )
+            )
+        )
+        val savedEntity = db.cadenceDao().getTemplatesSnapshot().first { it.id == tplId }
+        val initialModel = DayTemplateUiModel(
+            entity = savedEntity,
+            blocks = repository.normalizeTemplateBlocksWithEmptyTime(
+                listOf(
+                    TemplateBlockDto(
+                        title = "Period 1",
+                        startMinutes = 540,
+                        endMinutes = 580,
+                        tagId = "tag_study",
+                        emoji = "📚",
+                        colorHex = "#1D4ED8",
+                        customToneUri = "content://media/audio/bell1",
+                        customToneTitle = "school_bell.mp3"
+                    )
+                )
+            )
+        )
+        repository.applyTemplateToWeekdays(initialModel, setOf(1, 2, 3, 4, 5), "2026-11-30")
+
+        // Edit template: rename Period 1 and add Period 2 with a custom tone
+        val updatedBlocks = repository.normalizeTemplateBlocksWithEmptyTime(
+            listOf(
+                TemplateBlockDto(
+                    title = "Period 1 (Updated)",
+                    startMinutes = 545,
+                    endMinutes = 585,
+                    tagId = "tag_study",
+                    emoji = "📚",
+                    colorHex = "#1D4ED8",
+                    customToneUri = "content://media/audio/bell1",
+                    customToneTitle = "school_bell.mp3"
+                ),
+                TemplateBlockDto(
+                    title = "Period 2",
+                    startMinutes = 585,
+                    endMinutes = 625,
+                    tagId = "tag_work",
+                    emoji = "🧪",
+                    colorHex = "#E11D48",
+                    customToneUri = "content://media/audio/bell2",
+                    customToneTitle = "lab_bell.mp3"
+                )
+            )
+        )
+        val updatedModel = DayTemplateUiModel(entity = savedEntity, blocks = updatedBlocks)
+        val syncedCount = repository.syncTemplateToSchedule(updatedModel)
+
+        assertEquals(2, syncedCount)
+        val synced = db.cadenceDao().getAllBlocksSnapshot().filter { it.sourceTemplateId == tplId }
+        assertEquals(2, synced.size)
+        assertTrue(synced.all { it.repeatType == "WEEKLY" && it.weeklyDaysCsv == "1,2,3,4,5" && it.dateKey == "2026-11-30" })
+        val p1 = synced.first { it.title == "Period 1 (Updated)" }
+        val p2 = synced.first { it.title == "Period 2" }
+        assertEquals(545, p1.startMinutes)
+        assertEquals("content://media/audio/bell1", p1.customToneUri)
+        assertEquals("school_bell.mp3", p1.customToneTitle)
+        assertEquals("content://media/audio/bell2", p2.customToneUri)
+        assertEquals("lab_bell.mp3", p2.customToneTitle)
+    }
 }

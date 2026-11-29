@@ -48,4 +48,28 @@ class AlertPreferencesTest {
         assertTrue(afterChime.chimeEnabled)
         assertEquals(AlertTone.TEMPLE_BELL, afterChime.selectedTone)
     }
+
+    @Test
+    fun holiday_mute_date_and_ledger_pin_lock_persist_properly() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsRepo = PreferencesRepository(context)
+
+        prefsRepo.setMutedDateKey("2026-11-28")
+        val muted = prefsRepo.getSnapshot()
+        assertTrue(muted.isDateMuted("2026-11-28"))
+        assertFalse(muted.isDateMuted("2026-11-29"))
+
+        prefsRepo.setMutedDateKey("")
+        assertFalse(prefsRepo.getSnapshot().isDateMuted("2026-11-28"))
+
+        prefsRepo.setLedgerPin("2580")
+        val locked = prefsRepo.getSnapshot()
+        assertTrue(locked.ledgerLockEnabled)
+        assertEquals(PreferencesRepository.hashPin("2580"), locked.ledgerPinHash)
+
+        prefsRepo.clearLedgerPin()
+        val unlocked = prefsRepo.getSnapshot()
+        assertFalse(unlocked.ledgerLockEnabled)
+        assertEquals("", unlocked.ledgerPinHash)
+    }
 }

@@ -33,6 +33,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
@@ -128,6 +130,18 @@ fun LedgerSuiteShell(
     var reminderModal by remember { mutableStateOf<ReminderModalRequest?>(null) }
     var pendingSaveDoc by remember { mutableStateOf<ReceiptDocument?>(null) }
     var pendingAmountAfterFirstParty by remember { mutableStateOf<Pair<Double, String>?>(null) }
+    var isSessionUnlocked by remember { mutableStateOf(false) }
+    var showPinConfigDialog by remember { mutableStateOf(false) }
+
+    val lockActive = uiState.preferences.ledgerLockEnabled && uiState.preferences.ledgerPinHash.isNotBlank()
+    if (lockActive && !isSessionUnlocked) {
+        LedgerLockGate(
+            expectedPinHash = uiState.preferences.ledgerPinHash,
+            onUnlocked = { isSessionUnlocked = true },
+            onBackToRoutine = onSwitchToRoutine
+        )
+        return
+    }
 
     // If user created their first party after requesting "Save to Ledger" from Tools
     LaunchedEffect(uiState.parties.size, pendingAmountAfterFirstParty) {
@@ -228,18 +242,35 @@ fun LedgerSuiteShell(
                                 }
                             }
 
-                            AssistChip(
-                                onClick = onSwitchToRoutine,
-                                leadingIcon = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                IconButton(
+                                    onClick = { showPinConfigDialog = true },
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .testTag("ledger_pin_lock_button")
+                                ) {
                                     Icon(
-                                        Icons.Default.Schedule,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
+                                        imageVector = if (lockActive) Icons.Default.Lock else Icons.Default.LockOpen,
+                                        contentDescription = if (lockActive) "Manage Hisab Book PIN lock" else "Set Hisab Book PIN lock",
+                                        tint = if (lockActive) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                },
-                                label = { Text("Routine", fontWeight = FontWeight.Bold) },
-                                modifier = Modifier.testTag("switch_to_routine_chip")
-                            )
+                                }
+                                AssistChip(
+                                    onClick = onSwitchToRoutine,
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.Schedule,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    label = { Text("Routine", fontWeight = FontWeight.Bold) },
+                                    modifier = Modifier.testTag("switch_to_routine_chip")
+                                )
+                            }
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
@@ -519,6 +550,27 @@ fun LedgerSuiteShell(
                 saveReceiptPngLauncher.launch("${receipt.receiptNumber}.png")
             },
             onFeedback = ledgerViewModel::showMessage
+        )
+    }
+
+    if (showPinConfigDialog) {
+        LedgerPinConfigDialog(
+            isLockEnabled = lockActive,
+            onDismiss = { showPinConfigDialog = false },
+            onSavePin = { pin ->
+                ledgerViewModel.setLedgerPin(pin)
+                isSessionUnlocked = true
+                showPinConfigDialog = false
+            },
+            onRemovePin = {
+                ledgerViewModel.clearLedgerPin()
+                isSessionUnlocked = false
+                showPinConfigDialog = false
+            },
+            onLockNow = {
+                isSessionUnlocked = false
+                showPinConfigDialog = false
+            }
         )
     }
 }

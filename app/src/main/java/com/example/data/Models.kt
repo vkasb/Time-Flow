@@ -61,6 +61,8 @@ data class TimeBlockEntity(
     val alertVibrate: Boolean = true,
     val alertNotification: Boolean = true,
     val alertVoice: Boolean = true,
+    val customToneUri: String = "",
+    val customToneTitle: String = "",
     val sourceTemplateId: String? = null,
     val createdAt: Long = System.currentTimeMillis()
 ) {
@@ -114,7 +116,9 @@ data class TemplateBlockDto(
     val alertSound: Boolean = true,
     val alertVibrate: Boolean = true,
     val alertNotification: Boolean = true,
-    val alertVoice: Boolean = true
+    val alertVoice: Boolean = true,
+    val customToneUri: String = "",
+    val customToneTitle: String = ""
 ) {
     fun isEmptyTime(): Boolean = tagId == EMPTY_TIME_TAG_ID
 
@@ -215,6 +219,8 @@ data class BackupBlockDto(
     val alertVibrate: Boolean = true,
     val alertNotification: Boolean = true,
     val alertVoice: Boolean = true,
+    val customToneUri: String = "",
+    val customToneTitle: String = "",
     val sourceTemplateId: String? = null,
     val createdAt: Long = 0L
 )

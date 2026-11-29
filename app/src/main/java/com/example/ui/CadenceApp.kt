@@ -644,7 +644,8 @@ fun CadenceApp(
                                                 onNavigateToTemplates = { currentTab = CadenceDestination.TEMPLATES },
                                                 onOpenAlertCalendar = { showAlertCalendar = true },
                                                 onOpenLedger = { workspace = AppWorkspace.LEDGER },
-                                                onOpenSettings = { showSettings = true }
+                                                onOpenSettings = { showSettings = true },
+                                                onToggleMuteDate = viewModel::toggleMuteDate
                                             )
                                         }
 
@@ -663,6 +664,7 @@ fun CadenceApp(
                                                 onSaveCustomTemplate = viewModel::saveCustomTemplate,
                                                 onApplyToDate = viewModel::applyTemplateToDate,
                                                 onApplyToWeekdays = viewModel::applyTemplateToWeekdays,
+                                                onSyncToSchedule = viewModel::syncTemplateToSchedule,
                                                 onDeleteTemplate = viewModel::deleteTemplate,
                                                 onSwitchToTimeline = { currentTab = CadenceDestination.TIMELINE },
                                                 onOpenLedger = { workspace = AppWorkspace.LEDGER },

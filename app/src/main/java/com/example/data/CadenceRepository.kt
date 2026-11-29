@@ -167,7 +167,9 @@ class CadenceRepository(
                         alertSound = b.alertSound,
                         alertVibrate = b.alertVibrate,
                         alertNotification = b.alertNotification,
-                        alertVoice = b.alertVoice
+                        alertVoice = b.alertVoice,
+                        customToneUri = b.customToneUri,
+                        customToneTitle = b.customToneTitle
                     )
                 }
         )
@@ -241,6 +243,8 @@ class CadenceRepository(
                     alertVibrate = dto.alertVibrate,
                     alertNotification = dto.alertNotification,
                     alertVoice = dto.alertVoice,
+                    customToneUri = dto.customToneUri,
+                    customToneTitle = dto.customToneTitle,
                     sourceTemplateId = template.entity.id
                 )
             }
@@ -279,10 +283,72 @@ class CadenceRepository(
                     alertVibrate = dto.alertVibrate,
                     alertNotification = dto.alertNotification,
                     alertVoice = dto.alertVoice,
+                    customToneUri = dto.customToneUri,
+                    customToneTitle = dto.customToneTitle,
                     sourceTemplateId = template.entity.id
                 )
             }
         dao.upsertBlocks(created)
+    }
+
+    /**
+     * Live-syncs an edited template to all already-applied Schedule blocks linked via sourceTemplateId,
+     * preserving their repeatType, anchor dateKey, weeklyDaysCsv, and intervalDays.
+     * Returns the total number of synced schedule blocks (0 if template was not yet applied).
+     */
+    suspend fun syncTemplateToSchedule(template: DayTemplateUiModel): Int {
+        val existingLinked = dao.getAllBlocksSnapshot().filter { it.sourceTemplateId == template.entity.id }
+        if (existingLinked.isEmpty()) return 0
+
+        data class ScheduleGroupKey(
+            val repeatType: String,
+            val dateKey: String,
+            val weeklyDaysCsv: String,
+            val intervalDays: Int
+        )
+
+        val distinctGroups = existingLinked
+            .map { ScheduleGroupKey(it.repeatType, it.dateKey, it.weeklyDaysCsv, it.intervalDays) }
+            .distinct()
+
+        dao.deleteCompletionsForTemplate(template.entity.id)
+        dao.deleteBlocksBySourceTemplate(template.entity.id)
+
+        val realDtos = template.blocks.filter { !it.isEmptyTime() }
+        val recreated = mutableListOf<TimeBlockEntity>()
+        distinctGroups.forEach { group ->
+            realDtos.forEach { dto ->
+                recreated.add(
+                    TimeBlockEntity(
+                        id = UUID.randomUUID().toString(),
+                        title = dto.title,
+                        startMinutes = dto.startMinutes,
+                        endMinutes = dto.endMinutes,
+                        tagId = dto.tagId,
+                        emoji = dto.emoji,
+                        colorHex = dto.colorHex,
+                        notes = dto.notes,
+                        repeatType = group.repeatType,
+                        dateKey = group.dateKey,
+                        weeklyDaysCsv = group.weeklyDaysCsv,
+                        intervalDays = group.intervalDays,
+                        reminderEnabled = dto.reminderEnabled,
+                        preAlarmMinutes = dto.preAlarmMinutes,
+                        alertSound = dto.alertSound,
+                        alertVibrate = dto.alertVibrate,
+                        alertNotification = dto.alertNotification,
+                        alertVoice = dto.alertVoice,
+                        customToneUri = dto.customToneUri,
+                        customToneTitle = dto.customToneTitle,
+                        sourceTemplateId = template.entity.id
+                    )
+                )
+            }
+        }
+        if (recreated.isNotEmpty()) {
+            dao.upsertBlocks(recreated)
+        }
+        return recreated.size
     }
 
     suspend fun deleteTemplate(templateId: String) = dao.deleteTemplateAndCascade(templateId)
@@ -531,6 +597,8 @@ class CadenceRepository(
                     alertVibrate = it.alertVibrate,
                     alertNotification = it.alertNotification,
                     alertVoice = it.alertVoice,
+                    customToneUri = it.customToneUri,
+                    customToneTitle = it.customToneTitle,
                     sourceTemplateId = it.sourceTemplateId,
                     createdAt = it.createdAt
                 )
@@ -632,6 +700,8 @@ class CadenceRepository(
                     alertVibrate = it.alertVibrate,
                     alertNotification = it.alertNotification,
                     alertVoice = it.alertVoice,
+                    customToneUri = it.customToneUri,
+                    customToneTitle = it.customToneTitle,
                     sourceTemplateId = it.sourceTemplateId,
                     createdAt = it.createdAt
                 )

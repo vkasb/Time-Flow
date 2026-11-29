@@ -14,6 +14,7 @@ import com.example.util.VoiceLanguage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.security.MessageDigest
 
 private val Context.cadenceDataStore: DataStore<Preferences> by preferencesDataStore(name = "cadence_prefs")
 
@@ -37,13 +38,18 @@ data class UserPreferences(
     val flashAlertEnabled: Boolean = false,
     val preferredVoiceName: String = "",
     val use24HourFormat: Boolean = false,
-    val hasSeededDefaults: Boolean = false
+    val hasSeededDefaults: Boolean = false,
+    val mutedDateKey: String = "",
+    val ledgerLockEnabled: Boolean = false,
+    val ledgerPinHash: String = ""
 ) {
     /**
      * Enforces mutual exclusivity: either Tone (custom file/ringtone/chime) OR TTS Voice, never both.
      */
     val audioMode: AlertAudioMode
         get() = if (voiceAlertEnabled) AlertAudioMode.VOICE_ONLY else AlertAudioMode.TONE_ONLY
+
+    fun isDateMuted(dateKey: String): Boolean = mutedDateKey.isNotBlank() && mutedDateKey == dateKey
 }
 
 class PreferencesRepository(private val context: Context) {
@@ -64,6 +70,9 @@ class PreferencesRepository(private val context: Context) {
         val PREFERRED_VOICE_NAME = stringPreferencesKey("preferred_voice_name")
         val USE_24_HOUR = booleanPreferencesKey("use_24_hour")
         val HAS_SEEDED_DEFAULTS = booleanPreferencesKey("has_seeded_defaults")
+        val MUTED_DATE_KEY = stringPreferencesKey("muted_date_key")
+        val LEDGER_LOCK_ENABLED = booleanPreferencesKey("ledger_lock_enabled")
+        val LEDGER_PIN_HASH = stringPreferencesKey("ledger_pin_hash")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.cadenceDataStore.data.map { prefs ->
@@ -89,6 +98,9 @@ class PreferencesRepository(private val context: Context) {
         val voiceName = prefs[Keys.PREFERRED_VOICE_NAME] ?: ""
         val use24h = prefs[Keys.USE_24_HOUR] ?: false
         val seeded = prefs[Keys.HAS_SEEDED_DEFAULTS] ?: false
+        val mutedDateKey = prefs[Keys.MUTED_DATE_KEY] ?: ""
+        val ledgerLockEnabled = prefs[Keys.LEDGER_LOCK_ENABLED] ?: false
+        val ledgerPinHash = prefs[Keys.LEDGER_PIN_HASH] ?: ""
         UserPreferences(
             themeMode = themeMode,
             voiceLanguage = voiceLang,
@@ -104,7 +116,10 @@ class PreferencesRepository(private val context: Context) {
             flashAlertEnabled = flashAlertEnabled,
             preferredVoiceName = voiceName,
             use24HourFormat = use24h,
-            hasSeededDefaults = seeded
+            hasSeededDefaults = seeded,
+            mutedDateKey = mutedDateKey,
+            ledgerLockEnabled = ledgerLockEnabled && ledgerPinHash.isNotBlank(),
+            ledgerPinHash = ledgerPinHash
         )
     }
 
@@ -214,5 +229,32 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun markDefaultsSeeded() {
         context.cadenceDataStore.edit { it[Keys.HAS_SEEDED_DEFAULTS] = true }
+    }
+
+    suspend fun setMutedDateKey(dateKey: String) {
+        context.cadenceDataStore.edit { it[Keys.MUTED_DATE_KEY] = dateKey }
+    }
+
+    suspend fun setLedgerPin(pin: String) {
+        val hashed = hashPin(pin)
+        context.cadenceDataStore.edit {
+            it[Keys.LEDGER_PIN_HASH] = hashed
+            it[Keys.LEDGER_LOCK_ENABLED] = true
+        }
+    }
+
+    suspend fun clearLedgerPin() {
+        context.cadenceDataStore.edit {
+            it[Keys.LEDGER_PIN_HASH] = ""
+            it[Keys.LEDGER_LOCK_ENABLED] = false
+        }
+    }
+
+    companion object {
+        fun hashPin(pin: String): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            val bytes = digest.digest("cadence_hisab_pin_$pin".toByteArray(Charsets.UTF_8))
+            return bytes.joinToString("") { "%02x".format(it) }
+        }
     }
 }

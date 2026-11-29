@@ -411,6 +411,20 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         _activeReceipt.value = null
     }
 
+    fun setLedgerPin(pin: String) {
+        viewModelScope.launch {
+            preferencesRepository.setLedgerPin(pin)
+            showMessage("Hisab Book PIN lock enabled")
+        }
+    }
+
+    fun clearLedgerPin() {
+        viewModelScope.launch {
+            preferencesRepository.clearLedgerPin()
+            showMessage("Hisab Book PIN lock removed")
+        }
+    }
+
     fun dismissReminderBanner() {
         _activeReminderBanner.value = null
     }

@@ -12,6 +12,7 @@ import com.example.data.PreferencesRepository
 import com.example.data.RepeatType
 import com.example.data.TimeBlockEntity
 import com.example.util.DateTimeUtils
+import com.example.widget.CadenceWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,6 +39,9 @@ object RoutineAlarmScheduler {
     const val EXTRA_CUSTOM_BODY = "extra_custom_body"
     const val EXTRA_CUSTOM_SPOKEN = "extra_custom_spoken"
     const val EXTRA_NOTIF_ID = "extra_notif_id"
+    const val EXTRA_CUSTOM_TONE_URI = "extra_custom_tone_uri"
+    const val EXTRA_EMOJI = "extra_emoji"
+    const val EXTRA_IS_SNOOZE = "extra_is_snooze"
 
     private const val PREFS_NAME = "cadence_scheduled_alarms"
     private const val KEY_REQUEST_CODES = "request_codes"
@@ -106,9 +110,10 @@ object RoutineAlarmScheduler {
                 val todayKey = DateTimeUtils.todayDateKey()
                 val candidates = mutableListOf<PendingAlarmEntry>()
 
-                // 1. Schedule TimeBlock alarms across the next 7 days
+                // 1. Schedule TimeBlock alarms across the next 7 days (skipping any Holiday/muted date)
                 for (dayOffset in 0 until LOOKAHEAD_DAYS) {
                     val dateKey = DateTimeUtils.addDays(todayKey, dayOffset)
+                    if (userPrefs.isDateMuted(dateKey)) continue
                     blocks.forEach { block ->
                         if (!block.reminderEnabled) return@forEach
                         if (!occursOnDate(block, dateKey)) return@forEach
@@ -147,6 +152,8 @@ object RoutineAlarmScheduler {
                                     putExtra(EXTRA_VOICE, block.alertVoice)
                                     putExtra(EXTRA_DEDUP_KEY, dedupKey)
                                     putExtra(EXTRA_NOTIF_ID, reqCode)
+                                    putExtra(EXTRA_CUSTOM_TONE_URI, block.customToneUri)
+                                    putExtra(EXTRA_EMOJI, block.emoji)
                                 }
                                 candidates.add(PendingAlarmEntry(preTrigger, reqCode, intent))
                             }
@@ -174,6 +181,8 @@ object RoutineAlarmScheduler {
                                 putExtra(EXTRA_VOICE, block.alertVoice)
                                 putExtra(EXTRA_DEDUP_KEY, dedupKey)
                                 putExtra(EXTRA_NOTIF_ID, reqCode)
+                                putExtra(EXTRA_CUSTOM_TONE_URI, block.customToneUri)
+                                putExtra(EXTRA_EMOJI, block.emoji)
                             }
                             candidates.add(PendingAlarmEntry(startTrigger, reqCode, intent))
                         }
@@ -251,9 +260,55 @@ object RoutineAlarmScheduler {
                 scheduleSingle(appContext, alarmManager, tomorrowRollover.timeInMillis, rolloverPending)
 
                 prefsStore.edit().putStringSet(KEY_REQUEST_CODES, scheduledCodes).apply()
+                CadenceWidgetProvider.requestUpdate(appContext)
             } catch (_: Exception) {
                 // Safe guard for unit test environments or restricted OEM policies
             }
+        }
+    }
+
+    fun scheduleSnooze(
+        context: Context,
+        title: String,
+        emoji: String,
+        customToneUri: String,
+        isLedgerReminder: Boolean,
+        customBody: String? = null,
+        minutes: Int = 5
+    ) {
+        try {
+            val appContext = context.applicationContext
+            val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val triggerAt = System.currentTimeMillis() + (minutes.coerceAtLeast(1) * 60_000L)
+            val reqCode = stableRequestCode("snooze_${title}_$triggerAt")
+            val intent = Intent(appContext, RoutineAlarmReceiver::class.java).apply {
+                action = if (isLedgerReminder) ACTION_LEDGER_REMINDER_ALARM else ACTION_BLOCK_ALARM
+                putExtra(EXTRA_TITLE, title)
+                putExtra(EXTRA_IS_PRE_ALARM, false)
+                putExtra(EXTRA_PRE_ALARM_MINUTES, 0)
+                putExtra(EXTRA_SOUND, true)
+                putExtra(EXTRA_VIBRATE, true)
+                putExtra(EXTRA_NOTIFICATION, true)
+                putExtra(EXTRA_VOICE, true)
+                putExtra(EXTRA_DEDUP_KEY, "snooze_${reqCode}_$triggerAt")
+                putExtra(EXTRA_NOTIF_ID, reqCode)
+                putExtra(EXTRA_CUSTOM_TONE_URI, customToneUri)
+                putExtra(EXTRA_EMOJI, emoji)
+                putExtra(EXTRA_IS_SNOOZE, true)
+                if (!customBody.isNullOrBlank()) {
+                    putExtra(EXTRA_CUSTOM_BODY, customBody)
+                    putExtra(EXTRA_CUSTOM_SPOKEN, customBody)
+                }
+            }
+            val pending = PendingIntent.getBroadcast(
+                appContext,
+                reqCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            scheduleSingle(appContext, alarmManager, triggerAt, pending)
+        } catch (_: Exception) {
+            // Safe guard
         }
     }
 

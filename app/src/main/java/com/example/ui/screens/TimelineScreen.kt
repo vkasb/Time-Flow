@@ -36,6 +36,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Settings
@@ -99,9 +101,11 @@ fun TimelineScreen(
     onOpenAlertCalendar: () -> Unit,
     onOpenLedger: () -> Unit,
     onOpenSettings: () -> Unit,
+    onToggleMuteDate: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isToday = uiState.selectedDateKey == uiState.todayDateKey
+    val isDateMuted = uiState.preferences.isDateMuted(uiState.selectedDateKey)
     val use24h = uiState.preferences.use24HourFormat
     val dayTitle = DateTimeUtils.formatFriendlyDayTitle(uiState.selectedDateKey, uiState.todayDateKey)
     var overflowExpanded by remember { mutableStateOf(false) }
@@ -275,6 +279,81 @@ fun TimelineScreen(
                     contentDescription = "Next day",
                     tint = MaterialTheme.colorScheme.onSurface
                 )
+            }
+        }
+
+        // 1-Tap Holiday / Mute Day Toggle Strip
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = if (isDateMuted) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                MaterialTheme.colorScheme.surface
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp)
+                .border(
+                    width = 1.dp,
+                    color = if (isDateMuted) {
+                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant
+                    },
+                    shape = RoundedCornerShape(14.dp)
+                )
+                .clip(RoundedCornerShape(14.dp))
+                .clickable { onToggleMuteDate(uiState.selectedDateKey) }
+                .testTag("holiday_mute_toggle_button")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = if (isDateMuted) Icons.Default.NotificationsOff else Icons.Default.NotificationsActive,
+                        contentDescription = null,
+                        tint = if (isDateMuted) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (isDateMuted) {
+                            "Holiday Mode ON · Alarms paused for ${if (isToday) "today" else "this day"}"
+                        } else {
+                            "Holiday / Mute ${if (isToday) "Today's" else "This Day's"} Alarms"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = if (isDateMuted) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isDateMuted) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (isDateMuted) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = if (isDateMuted) "Resume" else "Pause",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isDateMuted) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
             }
         }
 

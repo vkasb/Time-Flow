@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -93,6 +94,7 @@ fun TemplatesScreen(
     onSaveCustomTemplate: (existingId: String?, name: String, desc: String, emoji: String, blocks: List<TemplateBlockDto>) -> Unit,
     onApplyToDate: (DayTemplateUiModel, String, Boolean) -> Unit,
     onApplyToWeekdays: (DayTemplateUiModel, Set<Int>, String) -> Unit,
+    onSyncToSchedule: (DayTemplateUiModel) -> Unit,
     onDeleteTemplate: (DayTemplateUiModel) -> Unit,
     onSwitchToTimeline: () -> Unit,
     onOpenLedger: () -> Unit,
@@ -176,6 +178,9 @@ fun TemplatesScreen(
             modifier = modifier
         )
     } else if (activeTemplate != null) {
+        val activeAppliedCount = remember(uiState.allBlocks, activeTemplate.entity.id) {
+            uiState.allBlocks.count { it.sourceTemplateId == activeTemplate.entity.id }
+        }
         TemplateDetailScreen(
             template = activeTemplate,
             tags = uiState.tags,
@@ -214,6 +219,8 @@ fun TemplatesScreen(
                 )
             },
             onApplyTemplate = { templateToApply = activeTemplate },
+            onSyncToSchedule = { onSyncToSchedule(activeTemplate) },
+            appliedCount = activeAppliedCount,
             onDeleteTemplate = { templateToDelete = activeTemplate },
             modifier = modifier
         )
@@ -348,6 +355,7 @@ fun TemplatesScreen(
                                 onSelectTemplate(template.entity.id)
                             },
                             onApply = { templateToApply = template },
+                            onSync = { onSyncToSchedule(template) },
                             onDeleteRequest = { templateToDelete = template }
                         )
                     }
@@ -451,6 +459,7 @@ private fun DayTemplateCard(
     use24h: Boolean,
     onOpenDetail: () -> Unit,
     onApply: () -> Unit,
+    onSync: () -> Unit,
     onDeleteRequest: () -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -520,6 +529,16 @@ private fun DayTemplateCard(
                                 onApply()
                             }
                         )
+                        if (appliedCount > 0) {
+                            DropdownMenuItem(
+                                text = { Text("Sync Edits to Schedule ($appliedCount)") },
+                                leadingIcon = { Icon(Icons.Default.Sync, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onSync()
+                                }
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text("Edit Blocks") },
                             leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
