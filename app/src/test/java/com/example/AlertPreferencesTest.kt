@@ -2,7 +2,6 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.example.data.AlertAudioMode
 import com.example.data.PreferencesRepository
 import com.example.util.AlertTone
 import kotlinx.coroutines.runBlocking
@@ -19,34 +18,42 @@ import org.robolectric.annotation.Config
 class AlertPreferencesTest {
 
     @Test
-    fun tone_and_tts_are_strictly_mutually_exclusive() = runBlocking {
+    fun chime_selected_tone_and_tts_can_all_be_enabled_and_toggled_independently() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefsRepo = PreferencesRepository(context)
 
-        // Switching to Voice (TTS) disables chime & custom ringtone/audio file
-        prefsRepo.setSystemRingtone("content://media/external/audio/123", "morning_alarm.mp3")
-        val afterToneFile = prefsRepo.getSnapshot()
-        assertEquals(AlertAudioMode.TONE_ONLY, afterToneFile.audioMode)
-        assertTrue(afterToneFile.systemRingtoneEnabled)
-        assertFalse(afterToneFile.voiceAlertEnabled)
-        assertEquals("morning_alarm.mp3", afterToneFile.systemRingtoneTitle)
-
-        // Turning on Voice Alert (TTS) turns off Tone/File
-        prefsRepo.setVoiceAlertEnabled(true)
-        val afterVoice = prefsRepo.getSnapshot()
-        assertEquals(AlertAudioMode.VOICE_ONLY, afterVoice.audioMode)
-        assertTrue(afterVoice.voiceAlertEnabled)
-        assertFalse(afterVoice.systemRingtoneEnabled)
-        assertFalse(afterVoice.chimeEnabled)
-
-        // Selecting a built-in chime switches back to TONE_ONLY and disables TTS
+        // Enable all three stages simultaneously (1. Built-in Chime, 2. Selected Tone, 3. TTS Voice)
         prefsRepo.setAlertTone(AlertTone.TEMPLE_BELL)
-        val afterChime = prefsRepo.getSnapshot()
-        assertEquals(AlertAudioMode.TONE_ONLY, afterChime.audioMode)
-        assertFalse(afterChime.voiceAlertEnabled)
-        assertFalse(afterChime.systemRingtoneEnabled)
-        assertTrue(afterChime.chimeEnabled)
-        assertEquals(AlertTone.TEMPLE_BELL, afterChime.selectedTone)
+        prefsRepo.setSystemRingtone("content://media/external/audio/123", "morning_alarm.mp3")
+        prefsRepo.setVoiceAlertEnabled(true)
+
+        val allThree = prefsRepo.getSnapshot()
+        assertTrue(allThree.chimeEnabled)
+        assertEquals(AlertTone.TEMPLE_BELL, allThree.selectedTone)
+        assertTrue(allThree.systemRingtoneEnabled)
+        assertEquals("morning_alarm.mp3", allThree.systemRingtoneTitle)
+        assertTrue(allThree.voiceAlertEnabled)
+
+        // Turning off Built-in Chime leaves Selected Tone and Voice untouched
+        prefsRepo.setChimeEnabled(false)
+        val noChime = prefsRepo.getSnapshot()
+        assertFalse(noChime.chimeEnabled)
+        assertTrue(noChime.systemRingtoneEnabled)
+        assertTrue(noChime.voiceAlertEnabled)
+
+        // Turning off Voice leaves Selected Tone untouched
+        prefsRepo.setVoiceAlertEnabled(false)
+        val toneOnly = prefsRepo.getSnapshot()
+        assertFalse(toneOnly.chimeEnabled)
+        assertTrue(toneOnly.systemRingtoneEnabled)
+        assertFalse(toneOnly.voiceAlertEnabled)
+
+        // Re-enabling Chime does not disable Selected Tone
+        prefsRepo.setChimeEnabled(true)
+        val chimeAndTone = prefsRepo.getSnapshot()
+        assertTrue(chimeAndTone.chimeEnabled)
+        assertTrue(chimeAndTone.systemRingtoneEnabled)
+        assertFalse(chimeAndTone.voiceAlertEnabled)
     }
 
     @Test

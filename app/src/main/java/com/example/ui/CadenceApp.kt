@@ -581,7 +581,6 @@ fun CadenceApp(
                                         onSetUse24HourFormat = viewModel::setUse24HourFormat,
                                         onSetVoiceLanguage = viewModel::setVoiceLanguage,
                                         onSetAlertTone = viewModel::setAlertTone,
-                                        onSetAudioMode = viewModel::setAudioMode,
                                         onSetGlobalPreAlarmMinutes = viewModel::setGlobalPreAlarmMinutes,
                                         onSetEnforceGlobalPreAlarm = viewModel::setEnforceGlobalPreAlarm,
                                         onSetPreAlarmEnabled = viewModel::setPreAlarmEnabled,

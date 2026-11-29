@@ -124,21 +124,16 @@ class AlarmAudioService : Service() {
                     // Fallback handled by notification's fullScreenIntent
                 }
 
-                // Strict mutual exclusivity: EITHER TTS Voice OR Tone/Custom File
-                val useVoiceOnly = prefs.voiceAlertEnabled
-
                 if (isLedgerReminder) {
                     val remVoice = intent?.getBooleanExtra(RoutineAlarmScheduler.EXTRA_VOICE, true) ?: true
-                    val effectiveVoice = useVoiceOnly && remVoice
-                    val effectiveSound = !useVoiceOnly && (prefs.chimeEnabled || prefs.systemRingtoneEnabled)
                     alertEngine.triggerBlockAlertBlocking(
                         title = title,
                         isPreAlarm = false,
                         preAlarmMinutes = 0,
-                        sound = effectiveSound,
+                        chimeEnabled = prefs.chimeEnabled,
                         vibrate = true,
                         notification = true,
-                        voice = effectiveVoice,
+                        voiceEnabled = prefs.voiceAlertEnabled && remVoice,
                         voiceLanguage = prefs.voiceLanguage,
                         alertTone = prefs.selectedTone,
                         preferredVoiceName = prefs.preferredVoiceName,
@@ -156,28 +151,31 @@ class AlarmAudioService : Service() {
                     val blockVibrate = intent?.getBooleanExtra(RoutineAlarmScheduler.EXTRA_VIBRATE, true) ?: true
                     val blockNotif = intent?.getBooleanExtra(RoutineAlarmScheduler.EXTRA_NOTIFICATION, true) ?: true
                     val blockVoice = intent?.getBooleanExtra(RoutineAlarmScheduler.EXTRA_VOICE, true) ?: true
-                    val blockAudioAllowed = blockSound || blockVoice
-                    val effectiveVoice = useVoiceOnly && blockAudioAllowed
-                    val effectiveSound = !useVoiceOnly && blockAudioAllowed &&
-                        (customToneUri.isNotBlank() || prefs.chimeEnabled || prefs.systemRingtoneEnabled)
+
+                    val rawChime = blockSound && prefs.chimeEnabled
+                    val rawSelectedTone = blockSound && prefs.systemRingtoneEnabled
+                    val rawCustomTone = if (blockSound) customToneUri else ""
+                    val rawVoice = blockVoice && prefs.voiceAlertEnabled
+                    val anyRawAudio = rawChime || rawSelectedTone || rawCustomTone.isNotBlank() || rawVoice
+                    val useLegacyFallback = !anyRawAudio && (blockSound || blockVoice)
 
                     alertEngine.triggerBlockAlertBlocking(
                         title = title,
                         isPreAlarm = isPreAlarm,
                         preAlarmMinutes = preMins,
-                        sound = effectiveSound,
+                        chimeEnabled = if (useLegacyFallback) prefs.chimeEnabled else rawChime,
                         vibrate = blockVibrate,
                         notification = blockNotif,
-                        voice = effectiveVoice,
+                        voiceEnabled = if (useLegacyFallback) prefs.voiceAlertEnabled else rawVoice,
                         voiceLanguage = prefs.voiceLanguage,
                         alertTone = prefs.selectedTone,
                         preferredVoiceName = prefs.preferredVoiceName,
-                        systemRingtoneEnabled = prefs.systemRingtoneEnabled,
+                        systemRingtoneEnabled = if (useLegacyFallback) prefs.systemRingtoneEnabled else rawSelectedTone,
                         systemRingtoneUri = prefs.systemRingtoneUri,
                         flashEnabled = prefs.flashAlertEnabled,
                         notificationId = notifId,
                         postNotif = false,
-                        customToneUriOverride = customToneUri
+                        customToneUriOverride = if (useLegacyFallback) customToneUri else rawCustomTone
                     )
                 }
 

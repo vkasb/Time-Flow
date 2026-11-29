@@ -18,11 +18,6 @@ import java.security.MessageDigest
 
 private val Context.cadenceDataStore: DataStore<Preferences> by preferencesDataStore(name = "cadence_prefs")
 
-enum class AlertAudioMode {
-    TONE_ONLY,
-    VOICE_ONLY
-}
-
 data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val voiceLanguage: VoiceLanguage = VoiceLanguage.EN_US,
@@ -31,7 +26,7 @@ data class UserPreferences(
     val enforceGlobalPreAlarm: Boolean = true,
     val preAlarmEnabled: Boolean = true,
     val chimeEnabled: Boolean = true,
-    val voiceAlertEnabled: Boolean = false,
+    val voiceAlertEnabled: Boolean = true,
     val systemRingtoneEnabled: Boolean = false,
     val systemRingtoneUri: String = "",
     val systemRingtoneTitle: String = "Default System Ringtone",
@@ -43,12 +38,6 @@ data class UserPreferences(
     val ledgerLockEnabled: Boolean = false,
     val ledgerPinHash: String = ""
 ) {
-    /**
-     * Enforces mutual exclusivity: either Tone (custom file/ringtone/chime) OR TTS Voice, never both.
-     */
-    val audioMode: AlertAudioMode
-        get() = if (voiceAlertEnabled) AlertAudioMode.VOICE_ONLY else AlertAudioMode.TONE_ONLY
-
     fun isDateMuted(dateKey: String): Boolean = mutedDateKey.isNotBlank() && mutedDateKey == dateKey
 }
 
@@ -86,13 +75,8 @@ class PreferencesRepository(private val context: Context) {
         val systemRingtoneEnabled = prefs[Keys.SYSTEM_RINGTONE_ENABLED] ?: false
         val systemRingtoneUri = prefs[Keys.SYSTEM_RINGTONE_URI] ?: ""
         val systemRingtoneTitle = prefs[Keys.SYSTEM_RINGTONE_TITLE] ?: "Default System Ringtone"
-        val rawVoice = prefs[Keys.VOICE_ALERT_ENABLED] ?: false
-        val rawChime = prefs[Keys.CHIME_ENABLED] ?: true
-
-        // Guarantee mutual exclusivity even for migrated preferences:
-        // If a custom tone/ringtone is active OR voice is off, stay in TONE_ONLY mode.
-        val voiceAlertEnabled = rawVoice && !systemRingtoneEnabled
-        val chimeEnabled = !voiceAlertEnabled && (rawChime || !systemRingtoneEnabled)
+        val voiceAlertEnabled = prefs[Keys.VOICE_ALERT_ENABLED] ?: true
+        val chimeEnabled = prefs[Keys.CHIME_ENABLED] ?: true
 
         val flashAlertEnabled = prefs[Keys.FLASH_ALERT_ENABLED] ?: false
         val voiceName = prefs[Keys.PREFERRED_VOICE_NAME] ?: ""
@@ -139,10 +123,7 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setAlertTone(tone: AlertTone) {
         context.cadenceDataStore.edit {
             it[Keys.ALERT_TONE] = tone.id
-            // Selecting a built-in tone switches into TONE_ONLY mode and clears custom ringtone override
-            it[Keys.SYSTEM_RINGTONE_ENABLED] = false
             it[Keys.CHIME_ENABLED] = true
-            it[Keys.VOICE_ALERT_ENABLED] = false
         }
     }
 
@@ -158,50 +139,21 @@ class PreferencesRepository(private val context: Context) {
         context.cadenceDataStore.edit { it[Keys.PRE_ALARM_ENABLED] = enabled }
     }
 
-    suspend fun setAudioMode(mode: AlertAudioMode) {
-        context.cadenceDataStore.edit {
-            when (mode) {
-                AlertAudioMode.TONE_ONLY -> {
-                    it[Keys.VOICE_ALERT_ENABLED] = false
-                    it[Keys.CHIME_ENABLED] = true
-                }
-                AlertAudioMode.VOICE_ONLY -> {
-                    it[Keys.VOICE_ALERT_ENABLED] = true
-                    it[Keys.CHIME_ENABLED] = false
-                    it[Keys.SYSTEM_RINGTONE_ENABLED] = false
-                }
-            }
-        }
-    }
-
     suspend fun setChimeEnabled(enabled: Boolean) {
         context.cadenceDataStore.edit {
             it[Keys.CHIME_ENABLED] = enabled
-            if (enabled) {
-                it[Keys.VOICE_ALERT_ENABLED] = false
-            }
         }
     }
 
     suspend fun setVoiceAlertEnabled(enabled: Boolean) {
         context.cadenceDataStore.edit {
             it[Keys.VOICE_ALERT_ENABLED] = enabled
-            if (enabled) {
-                it[Keys.CHIME_ENABLED] = false
-                it[Keys.SYSTEM_RINGTONE_ENABLED] = false
-            } else {
-                it[Keys.CHIME_ENABLED] = true
-            }
         }
     }
 
     suspend fun setSystemRingtoneEnabled(enabled: Boolean) {
         context.cadenceDataStore.edit {
             it[Keys.SYSTEM_RINGTONE_ENABLED] = enabled
-            if (enabled) {
-                it[Keys.VOICE_ALERT_ENABLED] = false
-                it[Keys.CHIME_ENABLED] = true
-            }
         }
     }
 
@@ -210,8 +162,6 @@ class PreferencesRepository(private val context: Context) {
             it[Keys.SYSTEM_RINGTONE_URI] = uriString
             it[Keys.SYSTEM_RINGTONE_TITLE] = title.ifBlank { "Selected Audio Tone" }
             it[Keys.SYSTEM_RINGTONE_ENABLED] = true
-            it[Keys.CHIME_ENABLED] = true
-            it[Keys.VOICE_ALERT_ENABLED] = false
         }
     }
 

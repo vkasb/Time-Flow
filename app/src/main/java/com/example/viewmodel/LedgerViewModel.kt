@@ -176,6 +176,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             while (isActive) {
                 delay(1000L)
+                if (!alertEngine.isAppInForeground()) continue
                 val today = DateTimeUtils.todayDateKey()
                 val nowMins = DateTimeUtils.currentMinutesOfDay()
                 val state = uiState.value
@@ -201,21 +202,23 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                             } else {
                                 "Payment reminder: ${reminder.title}${if (reminder.amount > 0.01) ", amount ${CurrencyUtils.formatRupees(reminder.amount)}" else ""}."
                             }
-                            val useVoiceOnly = prefs.voiceAlertEnabled
                             alertEngine.triggerBlockAlert(
                                 title = reminder.title,
                                 isPreAlarm = false,
                                 preAlarmMinutes = 0,
-                                sound = !useVoiceOnly && (prefs.chimeEnabled || prefs.systemRingtoneEnabled),
+                                chimeEnabled = prefs.chimeEnabled,
                                 vibrate = true,
                                 notification = true,
-                                voice = useVoiceOnly && reminder.alertVoice,
+                                voiceEnabled = prefs.voiceAlertEnabled && reminder.alertVoice,
                                 voiceLanguage = prefs.voiceLanguage,
                                 alertTone = prefs.selectedTone,
                                 preferredVoiceName = prefs.preferredVoiceName,
                                 systemRingtoneEnabled = prefs.systemRingtoneEnabled,
                                 systemRingtoneUri = prefs.systemRingtoneUri,
-                                flashEnabled = prefs.flashAlertEnabled
+                                flashEnabled = prefs.flashAlertEnabled,
+                                customSpoken = spoken,
+                                customBody = body,
+                                customNotifTitle = "Payment Reminder"
                             )
                             _activeReminderBanner.value = ActiveAlertBanner(
                                 id = fireKey,

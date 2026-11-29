@@ -158,7 +158,6 @@ fun BlockEditorSheet(
             customToneUri = uriStr
             customToneTitle = AlertEngine.getInstance(context).getRingtoneTitle(uriStr)
             alertSound = true
-            alertVoice = false
         }
     }
 
@@ -573,12 +572,8 @@ fun BlockEditorSheet(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         FilterChip(
-                            selected = alertSound && !alertVoice,
-                            onClick = {
-                                val next = !(alertSound && !alertVoice)
-                                alertSound = next
-                                if (next) alertVoice = false
-                            },
+                            selected = alertSound,
+                            onClick = { alertSound = !alertSound },
                             leadingIcon = {
                                 Icon(Icons.Default.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp))
                             },
@@ -586,11 +581,7 @@ fun BlockEditorSheet(
                         )
                         FilterChip(
                             selected = alertVoice,
-                            onClick = {
-                                val next = !alertVoice
-                                alertVoice = next
-                                if (next) alertSound = false
-                            },
+                            onClick = { alertVoice = !alertVoice },
                             leadingIcon = {
                                 Icon(Icons.Default.RecordVoiceOver, contentDescription = null, modifier = Modifier.size(16.dp))
                             },

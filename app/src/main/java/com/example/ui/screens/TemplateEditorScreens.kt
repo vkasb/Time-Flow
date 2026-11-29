@@ -547,7 +547,6 @@ fun TemplateBlockEditorScreen(
             customToneUri = uriStr
             customToneTitle = AlertEngine.getInstance(context).getRingtoneTitle(uriStr)
             alertSound = true
-            alertVoice = false
         }
     }
 
@@ -1001,11 +1000,8 @@ fun TemplateBlockEditorScreen(
                                 ) {
                                     Text("Sound / Tone File", style = MaterialTheme.typography.bodySmall)
                                     Switch(
-                                        checked = alertSound && !alertVoice,
-                                        onCheckedChange = { enabled ->
-                                            alertSound = enabled
-                                            if (enabled) alertVoice = false
-                                        }
+                                        checked = alertSound,
+                                        onCheckedChange = { alertSound = it }
                                     )
                                 }
                                 Row(
@@ -1016,10 +1012,7 @@ fun TemplateBlockEditorScreen(
                                     Text("Voice Announcement (TTS)", style = MaterialTheme.typography.bodySmall)
                                     Switch(
                                         checked = alertVoice,
-                                        onCheckedChange = { enabled ->
-                                            alertVoice = enabled
-                                            if (enabled) alertSound = false
-                                        }
+                                        onCheckedChange = { alertVoice = it }
                                     )
                                 }
                                 Row(
