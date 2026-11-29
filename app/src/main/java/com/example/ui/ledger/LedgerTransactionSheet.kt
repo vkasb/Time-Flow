@@ -42,10 +42,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import com.example.ui.components.CadenceTimePickerDialog
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -585,25 +584,14 @@ fun LedgerTransactionSheet(
     }
 
     if (showTimePicker) {
-        val state = rememberTimePickerState(
-            initialHour = (timeMinutes / 60).coerceIn(0, 23),
-            initialMinute = (timeMinutes % 60).coerceIn(0, 59),
-            is24Hour = use24HourFormat
-        )
-        AlertDialog(
-            onDismissRequest = { showTimePicker = false },
-            title = { Text("Select Time") },
-            text = { TimePicker(state = state) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        timeMinutes = state.hour * 60 + state.minute
-                        showTimePicker = false
-                    }
-                ) { Text("OK") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showTimePicker = false }) { Text("Cancel") }
+        CadenceTimePickerDialog(
+            initialMinutes = timeMinutes,
+            is24Hour = use24HourFormat,
+            title = "Select Time",
+            onDismiss = { showTimePicker = false },
+            onConfirm = { picked ->
+                timeMinutes = picked
+                showTimePicker = false
             }
         )
     }

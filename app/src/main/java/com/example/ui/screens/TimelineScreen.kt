@@ -577,14 +577,17 @@ private fun LiveCountdownSlider(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "$pct% elapsed",
                     style = MaterialTheme.typography.labelSmall,
                     color = accentColor,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -595,10 +598,12 @@ private fun LiveCountdownSlider(
                         color = secondaryColor.copy(alpha = 0.14f)
                     ) {
                         Text(
-                            text = "⏳ ${DateTimeUtils.formatCountdown(remainingSeconds)} left",
-                            style = MonoTimeStyle.copy(fontSize = 12.sp),
+                            text = "⏳ ${DateTimeUtils.formatCountdown(remainingSeconds)}",
+                            style = MonoTimeStyle.copy(fontSize = 11.5.sp),
                             color = secondaryColor,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                         )
                     }
                     Surface(
@@ -609,12 +614,26 @@ private fun LiveCountdownSlider(
                             .clickable(onClick = onOpenFocus)
                             .testTag("hero_focus_button")
                     ) {
-                        Text(
-                            text = "Focus",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = "Focus timer",
+                                tint = Color.White,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Focus",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }

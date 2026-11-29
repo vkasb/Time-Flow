@@ -115,7 +115,13 @@ data class TemplateBlockDto(
     val alertVibrate: Boolean = true,
     val alertNotification: Boolean = true,
     val alertVoice: Boolean = true
-)
+) {
+    fun isEmptyTime(): Boolean = tagId == EMPTY_TIME_TAG_ID
+
+    companion object {
+        const val EMPTY_TIME_TAG_ID = "__empty_time__"
+    }
+}
 
 @JsonClass(generateAdapter = true)
 data class TemplateBlockListWrapper(
@@ -126,8 +132,14 @@ data class DayTemplateUiModel(
     val entity: DayTemplateEntity,
     val blocks: List<TemplateBlockDto>
 ) {
+    val activeBlocksCount: Int
+        get() = blocks.count { !it.isEmptyTime() }
+
+    val emptySlotsCount: Int
+        get() = blocks.count { it.isEmptyTime() }
+
     val totalMinutes: Int
-        get() = blocks.sumOf { (it.endMinutes - it.startMinutes).coerceAtLeast(0) }
+        get() = blocks.filter { !it.isEmptyTime() }.sumOf { (it.endMinutes - it.startMinutes).coerceAtLeast(0) }
 }
 
 sealed interface TimelineItem {

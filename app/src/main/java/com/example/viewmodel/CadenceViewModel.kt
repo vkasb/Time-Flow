@@ -17,6 +17,7 @@ import com.example.data.TemplateBlockDto
 import com.example.data.TimeBlockEntity
 import com.example.data.TimelineItem
 import com.example.data.UserPreferences
+import com.example.alarm.RoutineAlarmScheduler
 import com.example.ui.theme.ThemeMode
 import com.example.util.AlertEngine
 import com.example.util.AlertTone
@@ -99,8 +100,6 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
     private val _focusTimer = MutableStateFlow(FocusTimerState())
     private val _activeAlertBanner = MutableStateFlow<ActiveAlertBanner?>(null)
     private val _statusMessage = MutableStateFlow<String?>(null)
-
-    private val firedAlertKeys = mutableSetOf<String>()
 
     private data class CoreDataBundle(
         val tags: List<TagEntity>,
@@ -210,6 +209,7 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
     init {
         viewModelScope.launch {
             repository.ensureDefaultDataSeeded()
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
         }
         startLiveLoop()
     }
@@ -289,7 +289,7 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
                 val preMinute = block.startMinutes - effectivePreAlarm
                 if (preMinute >= 0 && nowMins == preMinute) {
                     val key = "pre_${block.id}_${todayKey}_$preMinute"
-                    if (firedAlertKeys.add(key)) {
+                    if (alertEngine.markAlertFiredIfNew(key)) {
                         val msg = alertEngine.buildAnnouncementText(
                             block.title, isPreAlarm = true, effectivePreAlarm, voiceLang
                         )
@@ -322,7 +322,7 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
             // Start time alert check
             if (nowMins == block.startMinutes) {
                 val key = "start_${block.id}_${todayKey}_${block.startMinutes}"
-                if (firedAlertKeys.add(key)) {
+                if (alertEngine.markAlertFiredIfNew(key)) {
                     val msg = alertEngine.buildAnnouncementText(
                         block.title, isPreAlarm = false, 0, voiceLang
                     )
@@ -374,6 +374,7 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
     fun saveBlock(block: TimeBlockEntity) {
         viewModelScope.launch {
             repository.saveBlock(block)
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
             showMessage("Saved \"${block.title}\"")
         }
     }
@@ -381,6 +382,7 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
     fun duplicateBlock(block: TimeBlockEntity) {
         viewModelScope.launch {
             repository.duplicateBlock(block)
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
             showMessage("Duplicated \"${block.title}\"")
         }
     }
@@ -388,6 +390,7 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
     fun deleteBlock(block: TimeBlockEntity) {
         viewModelScope.launch {
             repository.deleteBlock(block.id)
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
             showMessage("Deleted \"${block.title}\"")
         }
     }
@@ -429,6 +432,7 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
                 return@launch
             }
             repository.shiftBlocks(targets, deltaMinutes)
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
             val sign = if (deltaMinutes > 0) "+" else ""
             showMessage("Shifted ${targets.size} block(s) by ${sign}${deltaMinutes}m")
         }
@@ -485,6 +489,7 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
     ) {
         viewModelScope.launch {
             repository.applyTemplateToDate(template, targetDateKey, replaceExistingOneTime)
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
             _selectedDateKey.value = targetDateKey
             showMessage("Applied \"${template.entity.name}\" to ${DateTimeUtils.formatDateHeader(targetDateKey)}")
         }
@@ -497,6 +502,7 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
     ) {
         viewModelScope.launch {
             repository.applyTemplateToWeekdays(template, weekdays, startDateKey)
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
             val labels = weekdays.sorted().joinToString(", ") { DateTimeUtils.weekdayLabelShort(it) }
             showMessage("Scheduled \"${template.entity.name}\" on $labels")
         }
@@ -505,6 +511,7 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
     fun deleteTemplate(template: DayTemplateUiModel) {
         viewModelScope.launch {
             repository.deleteTemplate(template.entity.id)
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
             showMessage("Deleted template \"${template.entity.name}\" & its applied blocks")
         }
     }
@@ -629,6 +636,7 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
     fun setGlobalPreAlarmMinutes(minutes: Int) {
         viewModelScope.launch {
             preferencesRepository.setGlobalPreAlarmMinutes(minutes)
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
             showMessage(
                 if (minutes == 0) "Global pre-alarm set to exact start time"
                 else "Pre-alarm set to ${minutes}m before every block"
@@ -639,12 +647,14 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
     fun setEnforceGlobalPreAlarm(enforce: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setEnforceGlobalPreAlarm(enforce)
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
         }
     }
 
     fun setPreAlarmEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setPreAlarmEnabled(enabled)
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
             showMessage(if (enabled) "Pre-alarm timing enabled" else "Pre-alarm timing turned off")
         }
     }
@@ -736,7 +746,10 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             val result = repository.importFromJson(json)
             result.fold(
-                onSuccess = { showMessage(it) },
+                onSuccess = {
+                    RoutineAlarmScheduler.rescheduleAll(getApplication())
+                    showMessage(it)
+                },
                 onFailure = { showMessage(it.message ?: "Failed to import JSON") }
             )
         }

@@ -1,9 +1,12 @@
 package com.example.util
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
@@ -21,6 +24,7 @@ import android.speech.tts.Voice
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.example.MainActivity
 import com.example.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -77,6 +81,12 @@ class AlertEngine(private val context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var tts: TextToSpeech? = null
+    private val alertPrefs by lazy {
+        context.getSharedPreferences("cadence_fired_alerts", Context.MODE_PRIVATE)
+    }
+
+    @Volatile
+    private var pendingSpeech: Triple<String, VoiceLanguage, String?>? = null
 
     @Volatile
     var isTtsReady: Boolean = false
@@ -87,7 +97,7 @@ class AlertEngine(private val context: Context) {
         private set
 
     companion object {
-        const val CHANNEL_ID = "cadence_routine_alerts"
+        const val CHANNEL_ID = "cadence_routine_alerts_v2"
         private const val SAMPLE_RATE = 44100
 
         @Volatile
@@ -105,6 +115,30 @@ class AlertEngine(private val context: Context) {
         initTts()
     }
 
+    /**
+     * Thread-safe deduplication shared between foreground ViewModels and background AlarmReceiver
+     * so the same block/reminder minute never fires twice.
+     */
+    fun markAlertFiredIfNew(key: String): Boolean {
+        synchronized(this) {
+            val now = System.currentTimeMillis()
+            val lastFired = alertPrefs.getLong(key, 0L)
+            if (lastFired > 0L && now - lastFired < 3 * 60 * 60 * 1000L) {
+                return false
+            }
+            val editor = alertPrefs.edit()
+            val cutoff = now - 3 * 60 * 60 * 1000L
+            alertPrefs.all.forEach { (k, v) ->
+                if (v is Long && v < cutoff) {
+                    editor.remove(k)
+                }
+            }
+            editor.putLong(key, now)
+            editor.apply()
+            return true
+        }
+    }
+
     private fun initTts() {
         try {
             tts = TextToSpeech(context.applicationContext) { status ->
@@ -119,6 +153,11 @@ class AlertEngine(private val context: Context) {
                     }
                     if (supported.isEmpty()) supported.add(VoiceLanguage.EN_US)
                     availableLanguages = supported
+
+                    pendingSpeech?.let { (txt, lang, voiceName) ->
+                        pendingSpeech = null
+                        speak(txt, lang, voiceName)
+                    }
                 }
             }
         } catch (_: Exception) {
@@ -131,11 +170,15 @@ class AlertEngine(private val context: Context) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Routine & Time-Block Alerts",
+                "Routine & Schedule Alarms",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Pre-alarms and start alerts for scheduled time blocks"
+                description = "Lock-screen and background alarms for scheduled blocks and payment reminders"
                 enableVibration(true)
+                enableLights(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setBypassDnd(true)
+                setSound(null, null)
             }
             manager?.createNotificationChannel(channel)
         }
@@ -269,30 +312,74 @@ class AlertEngine(private val context: Context) {
         systemRingtoneUri: String = "",
         flashEnabled: Boolean = false
     ) {
-        val message = buildAnnouncementText(title, isPreAlarm, preAlarmMinutes, voiceLanguage)
-        val notifTitle = if (isPreAlarm) "Upcoming in ${preAlarmMinutes}m" else "Time to Start"
-
         scope.launch {
-            if (vibrate) {
-                triggerVibration(isPreAlarm = isPreAlarm)
+            triggerBlockAlertBlocking(
+                title = title,
+                isPreAlarm = isPreAlarm,
+                preAlarmMinutes = preAlarmMinutes,
+                sound = sound,
+                vibrate = vibrate,
+                notification = notification,
+                voice = voice,
+                voiceLanguage = voiceLanguage,
+                alertTone = alertTone,
+                preferredVoiceName = preferredVoiceName,
+                systemRingtoneEnabled = systemRingtoneEnabled,
+                systemRingtoneUri = systemRingtoneUri,
+                flashEnabled = flashEnabled
+            )
+        }
+    }
+
+    suspend fun triggerBlockAlertBlocking(
+        title: String,
+        isPreAlarm: Boolean,
+        preAlarmMinutes: Int,
+        sound: Boolean,
+        vibrate: Boolean,
+        notification: Boolean,
+        voice: Boolean,
+        voiceLanguage: VoiceLanguage,
+        alertTone: AlertTone,
+        preferredVoiceName: String? = null,
+        systemRingtoneEnabled: Boolean = false,
+        systemRingtoneUri: String = "",
+        flashEnabled: Boolean = false,
+        customBody: String? = null,
+        customSpoken: String? = null,
+        customNotifTitle: String? = null,
+        notificationId: Int = title.hashCode()
+    ) {
+        val message = customSpoken ?: buildAnnouncementText(title, isPreAlarm, preAlarmMinutes, voiceLanguage)
+        val notifTitle = customNotifTitle ?: if (isPreAlarm) "Upcoming in ${preAlarmMinutes}m" else "Time to Start"
+        val notifBody = customBody ?: "$title — $message"
+
+        if (notification) {
+            postNotification(notifTitle, notifBody, notificationId, isAlarm = true)
+        }
+        if (vibrate) {
+            triggerVibration(isPreAlarm = isPreAlarm)
+        }
+        if (flashEnabled) {
+            scope.launch { triggerFlashBlink(blinks = if (isPreAlarm) 2 else 3) }
+        }
+        if (sound) {
+            if (systemRingtoneEnabled) {
+                playSystemRingtoneSync(systemRingtoneUri)
+            } else {
+                playToneSync(tone = alertTone, isPreAlarm = isPreAlarm)
             }
-            if (flashEnabled) {
-                launch { triggerFlashBlink(blinks = if (isPreAlarm) 2 else 3) }
+            delay(180L)
+        }
+        if (voice) {
+            speak(message, voiceLanguage, preferredVoiceName)
+            // Give cold-started TTS engine a brief window to speak before WakeLock releases
+            var waited = 0L
+            while (!isTtsReady && waited < 1500L) {
+                delay(150L)
+                waited += 150L
             }
-            if (sound) {
-                if (systemRingtoneEnabled) {
-                    playSystemRingtoneSync(systemRingtoneUri)
-                } else {
-                    playToneSync(tone = alertTone, isPreAlarm = isPreAlarm)
-                }
-                delay(180L)
-            }
-            if (notification) {
-                postNotification(notifTitle, "$title — $message", title.hashCode())
-            }
-            if (voice) {
-                speak(message, voiceLanguage, preferredVoiceName)
-            }
+            delay(2200L)
         }
     }
 
@@ -375,12 +462,18 @@ class AlertEngine(private val context: Context) {
             val uri = if (uriString.isNotBlank()) {
                 Uri.parse(uriString)
             } else {
-                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             }
             val ringtone = RingtoneManager.getRingtone(context, uri) ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                ringtone.audioAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            }
             ringtone.play()
-            delay(2200L)
+            delay(2400L)
             if (ringtone.isPlaying) {
                 ringtone.stop()
             }
@@ -431,9 +524,18 @@ class AlertEngine(private val context: Context) {
 
     fun speak(text: String, language: VoiceLanguage, preferredVoiceName: String? = null) {
         val engine = tts ?: return
-        if (!isTtsReady) return
+        if (!isTtsReady) {
+            pendingSpeech = Triple(text, language, preferredVoiceName)
+            return
+        }
         try {
             selectBestHumanVoice(engine, language, preferredVoiceName)
+            engine.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
             engine.setPitch(1.02f)
             engine.setSpeechRate(0.92f)
             engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "cadence_${System.currentTimeMillis()}")
@@ -503,7 +605,7 @@ class AlertEngine(private val context: Context) {
             }
 
             val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                .setUsage(AudioAttributes.USAGE_ALARM)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
             val format = AudioFormat.Builder()
@@ -561,16 +663,35 @@ class AlertEngine(private val context: Context) {
         }
     }
 
-    fun postNotification(title: String, body: String, notificationId: Int) {
+    fun postNotification(title: String, body: String, notificationId: Int, isAlarm: Boolean = true) {
         if (!hasNotificationPermission()) return
         try {
+            val openIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val openPendingIntent = PendingIntent.getActivity(
+                context,
+                notificationId,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setDefaults(NotificationCompat.DEFAULT_LIGHTS)
+                .setContentIntent(openPendingIntent)
                 .setAutoCancel(true)
+
+            if (isAlarm) {
+                builder.setFullScreenIntent(openPendingIntent, true)
+            }
+
             NotificationManagerCompat.from(context).notify(notificationId, builder.build())
         } catch (_: SecurityException) {
             // Permission denied

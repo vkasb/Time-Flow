@@ -17,6 +17,7 @@ import com.example.data.PartyFilter
 import com.example.data.PartyLedgerSummary
 import com.example.data.PreferencesRepository
 import com.example.data.UserPreferences
+import com.example.alarm.RoutineAlarmScheduler
 import com.example.util.AlertEngine
 import com.example.util.CurrencyUtils
 import com.example.util.DateTimeUtils
@@ -69,8 +70,6 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     private val _activeReceipt = MutableStateFlow<ReceiptDocument?>(null)
     private val _activeReminderBanner = MutableStateFlow<ActiveAlertBanner?>(null)
     private val _statusMessage = MutableStateFlow<String?>(null)
-
-    private val firedReminderKeys = mutableSetOf<String>()
 
     private data class LedgerCoreData(
         val parties: List<LedgerPartyEntity>,
@@ -186,7 +185,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                     if (reminder.isCompleted || !reminder.alertEnabled) return@forEach
                     if (reminder.dateKey == today && reminder.timeMinutes == nowMins) {
                         val fireKey = "lrem_${reminder.id}_${today}_$nowMins"
-                        if (firedReminderKeys.add(fireKey)) {
+                        if (alertEngine.markAlertFiredIfNew(fireKey)) {
                             val amountText = if (reminder.amount > 0.01) {
                                 " (${CurrencyUtils.formatRupees(reminder.amount)})"
                             } else ""
@@ -356,6 +355,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                 alertVoice = alertVoice
             )
             repository.saveReminder(reminder)
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
             showMessage("Saved reminder \"${reminder.title}\"")
         }
     }
@@ -363,6 +363,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     fun toggleReminderCompleted(reminder: LedgerReminderEntity) {
         viewModelScope.launch {
             repository.toggleReminderCompleted(reminder)
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
         }
     }
 
@@ -370,6 +371,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val nextDate = DateTimeUtils.addDays(reminder.dateKey, 1)
             repository.saveReminder(reminder.copy(dateKey = nextDate, isCompleted = false))
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
             showMessage("Snoozed to ${DateTimeUtils.formatDateHeader(nextDate)}")
         }
     }
@@ -377,6 +379,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     fun deleteReminder(reminder: LedgerReminderEntity) {
         viewModelScope.launch {
             repository.deleteReminder(reminder.id)
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
             showMessage("Deleted reminder")
         }
     }

@@ -61,8 +61,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -85,6 +83,7 @@ import com.example.data.CuratedEmojis
 import com.example.data.DayTemplateUiModel
 import com.example.data.TagEntity
 import com.example.data.TemplateBlockDto
+import com.example.ui.components.CadenceTimePickerDialog
 import com.example.ui.theme.parseHexColor
 import com.example.util.DateTimeUtils
 
@@ -253,6 +252,7 @@ fun TemplateDetailScreen(
                     items = sortedBlocksWithIndex,
                     key = { pos, pair -> "${pair.first}_${pair.second.startMinutes}_${pair.second.title}_$pos" }
                 ) { _, (originalIndex, dto) ->
+                    val isEmptySlot = dto.isEmptyTime()
                     val tag = tagsById[dto.tagId]
                     val pillColor = parseHexColor(tag?.colorHex ?: dto.colorHex, MaterialTheme.colorScheme.primary)
                     val pillEmoji = tag?.emoji ?: dto.emoji
@@ -274,84 +274,136 @@ fun TemplateDetailScreen(
                                 .padding(top = 8.dp)
                         )
 
-                        // Pure White Rounded Block Card matching Reference Image 1
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .border(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
-                                    RoundedCornerShape(16.dp)
-                                )
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable { onOpenBlockAt(originalIndex) }
-                                .testTag("template_block_card_$originalIndex")
-                        ) {
-                            Column(
+                        if (isEmptySlot) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    .weight(1f)
+                                    .border(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant,
+                                        RoundedCornerShape(16.dp)
+                                    )
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { onOpenBlockAt(originalIndex) }
+                                    .testTag("template_empty_block_card_$originalIndex")
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    // Colored Activity Pill
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = pillColor
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                        ) {
-                                            Text(text = pillEmoji, fontSize = 13.sp)
+                                        Text(text = "⏳", fontSize = 15.sp)
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text(
-                                                text = pillLabel,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = Color.White,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                text = "Empty Time",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                text = DateTimeUtils.formatDuration(durationMins),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "+ Fill",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        } else {
+                            // Pure White Rounded Block Card matching Reference Image 1
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .border(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                                        RoundedCornerShape(16.dp)
+                                    )
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { onOpenBlockAt(originalIndex) }
+                                    .testTag("template_block_card_$originalIndex")
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        // Colored Activity Pill
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = pillColor
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Text(text = pillEmoji, fontSize = 13.sp)
+                                                Text(
+                                                    text = pillLabel,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+
+                                        // Bell Icon Toggle on Top Right
+                                        IconButton(
+                                            onClick = { onToggleBlockAlert(originalIndex) },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (dto.reminderEnabled) Icons.Outlined.Notifications else Icons.Outlined.NotificationsOff,
+                                                contentDescription = if (dto.reminderEnabled) "Alert active" else "Alert muted",
+                                                tint = if (dto.reminderEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                                modifier = Modifier.size(20.dp)
                                             )
                                         }
                                     }
 
-                                    // Bell Icon Toggle on Top Right
-                                    IconButton(
-                                        onClick = { onToggleBlockAlert(originalIndex) },
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (dto.reminderEnabled) Icons.Outlined.Notifications else Icons.Outlined.NotificationsOff,
-                                            contentDescription = if (dto.reminderEnabled) "Alert active" else "Alert muted",
-                                            tint = if (dto.reminderEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                            modifier = Modifier.size(20.dp)
+                                    if (dto.title.isNotBlank()) {
+                                        Text(
+                                            text = dto.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                }
 
-                                if (dto.title.isNotBlank()) {
                                     Text(
-                                        text = dto.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
+                                        text = DateTimeUtils.formatDuration(durationMins),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-
-                                Text(
-                                    text = DateTimeUtils.formatDuration(durationMins),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                         }
                     }
@@ -901,53 +953,30 @@ fun TemplateBlockEditorScreen(
     }
 
     if (showStartPicker) {
-        val state = rememberTimePickerState(
-            initialHour = (startMinutes / 60).coerceIn(0, 23),
-            initialMinute = (startMinutes % 60).coerceIn(0, 59),
-            is24Hour = use24h
-        )
-        AlertDialog(
-            onDismissRequest = { showStartPicker = false },
-            title = { Text("Start Time") },
-            text = { TimePicker(state = state) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val picked = (state.hour * 60 + state.minute).coerceIn(0, 1425)
-                        val oldDur = (endMinutes - startMinutes).coerceAtLeast(15)
-                        startMinutes = picked
-                        endMinutes = (picked + oldDur).coerceAtMost(1440)
-                        showStartPicker = false
-                    }
-                ) { Text("OK") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showStartPicker = false }) { Text("Cancel") }
+        CadenceTimePickerDialog(
+            initialMinutes = startMinutes,
+            is24Hour = use24h,
+            title = "Start Time",
+            onDismiss = { showStartPicker = false },
+            onConfirm = { pickedRaw ->
+                val picked = pickedRaw.coerceIn(0, 1425)
+                val oldDur = (endMinutes - startMinutes).coerceAtLeast(15)
+                startMinutes = picked
+                endMinutes = (picked + oldDur).coerceAtMost(1440)
+                showStartPicker = false
             }
         )
     }
 
     if (showEndPicker) {
-        val state = rememberTimePickerState(
-            initialHour = (endMinutes.coerceAtMost(1439) / 60).coerceIn(0, 23),
-            initialMinute = (endMinutes.coerceAtMost(1439) % 60).coerceIn(0, 59),
-            is24Hour = use24h
-        )
-        AlertDialog(
-            onDismissRequest = { showEndPicker = false },
-            title = { Text("End Time") },
-            text = { TimePicker(state = state) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val picked = (state.hour * 60 + state.minute).coerceIn(startMinutes + 5, 1440)
-                        endMinutes = picked
-                        showEndPicker = false
-                    }
-                ) { Text("OK") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEndPicker = false }) { Text("Cancel") }
+        CadenceTimePickerDialog(
+            initialMinutes = endMinutes.coerceAtMost(1439),
+            is24Hour = use24h,
+            title = "End Time",
+            onDismiss = { showEndPicker = false },
+            onConfirm = { pickedRaw ->
+                endMinutes = pickedRaw.coerceIn(startMinutes + 5, 1440)
+                showEndPicker = false
             }
         )
     }

@@ -1,0 +1,319 @@
+package com.example.alarm
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import com.example.MainActivity
+import com.example.data.CadenceDatabase
+import com.example.data.PreferencesRepository
+import com.example.data.RepeatType
+import com.example.data.TimeBlockEntity
+import com.example.util.DateTimeUtils
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.Calendar
+import kotlin.math.abs
+
+object RoutineAlarmScheduler {
+
+    const val ACTION_BLOCK_ALARM = "com.example.alarm.ACTION_BLOCK_ALARM"
+    const val ACTION_LEDGER_REMINDER_ALARM = "com.example.alarm.ACTION_LEDGER_REMINDER_ALARM"
+    const val ACTION_DAILY_ROLLOVER = "com.example.alarm.ACTION_DAILY_ROLLOVER"
+
+    const val EXTRA_TITLE = "extra_title"
+    const val EXTRA_IS_PRE_ALARM = "extra_is_pre_alarm"
+    const val EXTRA_PRE_ALARM_MINUTES = "extra_pre_alarm_minutes"
+    const val EXTRA_SOUND = "extra_sound"
+    const val EXTRA_VIBRATE = "extra_vibrate"
+    const val EXTRA_NOTIFICATION = "extra_notification"
+    const val EXTRA_VOICE = "extra_voice"
+    const val EXTRA_DEDUP_KEY = "extra_dedup_key"
+    const val EXTRA_CUSTOM_BODY = "extra_custom_body"
+    const val EXTRA_CUSTOM_SPOKEN = "extra_custom_spoken"
+    const val EXTRA_NOTIF_ID = "extra_notif_id"
+
+    private const val PREFS_NAME = "cadence_scheduled_alarms"
+    private const val KEY_REQUEST_CODES = "request_codes"
+    private const val DAILY_ROLLOVER_REQUEST_CODE = 900_000_001
+    private const val MAX_SCHEDULED_ALARMS = 120
+    private const val LOOKAHEAD_DAYS = 7
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mutex = Mutex()
+
+    private data class PendingAlarmEntry(
+        val triggerAtMillis: Long,
+        val requestCode: Int,
+        val intent: Intent
+    )
+
+    fun canScheduleExactAlarms(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+        return try {
+            am.canScheduleExactAlarms()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun rescheduleAllAsync(context: Context) {
+        val appContext = context.applicationContext
+        scope.launch {
+            rescheduleAll(appContext)
+        }
+    }
+
+    suspend fun rescheduleAll(context: Context) {
+        val appContext = context.applicationContext
+        mutex.withLock {
+            try {
+                val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+                val prefsStore = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+                // Cancel all previously scheduled alarms first
+                val oldCodes = prefsStore.getStringSet(KEY_REQUEST_CODES, emptySet()).orEmpty()
+                oldCodes.forEach { codeStr ->
+                    val code = codeStr.toIntOrNull() ?: return@forEach
+                    cancelPendingIntent(appContext, alarmManager, code, ACTION_BLOCK_ALARM)
+                    cancelPendingIntent(appContext, alarmManager, code, ACTION_LEDGER_REMINDER_ALARM)
+                }
+                cancelPendingIntent(appContext, alarmManager, DAILY_ROLLOVER_REQUEST_CODE, ACTION_DAILY_ROLLOVER)
+
+                val db = CadenceDatabase.getInstance(appContext)
+                val blocks = db.cadenceDao().getAllBlocksSnapshot()
+                val ledgerReminders = db.ledgerDao().getRemindersSnapshot()
+                val userPrefs = PreferencesRepository(appContext).getSnapshot()
+
+                val nowMillis = System.currentTimeMillis()
+                val todayKey = DateTimeUtils.todayDateKey()
+                val candidates = mutableListOf<PendingAlarmEntry>()
+
+                // 1. Schedule TimeBlock alarms across the next 7 days
+                for (dayOffset in 0 until LOOKAHEAD_DAYS) {
+                    val dateKey = DateTimeUtils.addDays(todayKey, dayOffset)
+                    blocks.forEach { block ->
+                        if (!block.reminderEnabled) return@forEach
+                        if (!occursOnDate(block, dateKey)) return@forEach
+
+                        val effectivePreAlarm = if (!userPrefs.preAlarmEnabled) {
+                            0
+                        } else if (userPrefs.enforceGlobalPreAlarm && userPrefs.globalPreAlarmMinutes > 0) {
+                            userPrefs.globalPreAlarmMinutes
+                        } else {
+                            block.preAlarmMinutes
+                        }
+
+                        // Pre-alarm
+                        if (effectivePreAlarm > 0) {
+                            val preCal = DateTimeUtils.dateKeyToCalendar(dateKey).apply {
+                                set(Calendar.HOUR_OF_DAY, (block.startMinutes / 60).coerceIn(0, 23))
+                                set(Calendar.MINUTE, (block.startMinutes % 60).coerceIn(0, 59))
+                                set(Calendar.SECOND, 0)
+                                set(Calendar.MILLISECOND, 0)
+                                add(Calendar.MINUTE, -effectivePreAlarm)
+                            }
+                            val preTrigger = preCal.timeInMillis
+                            if (preTrigger > nowMillis + 2_000L) {
+                                val preDateKey = DateTimeUtils.calendarToDateKey(preCal)
+                                val preMinOfDay = preCal.get(Calendar.HOUR_OF_DAY) * 60 + preCal.get(Calendar.MINUTE)
+                                val dedupKey = "pre_${block.id}_${preDateKey}_$preMinOfDay"
+                                val reqCode = stableRequestCode("pre_${block.id}_$dateKey")
+                                val intent = Intent(appContext, RoutineAlarmReceiver::class.java).apply {
+                                    action = ACTION_BLOCK_ALARM
+                                    putExtra(EXTRA_TITLE, block.title)
+                                    putExtra(EXTRA_IS_PRE_ALARM, true)
+                                    putExtra(EXTRA_PRE_ALARM_MINUTES, effectivePreAlarm)
+                                    putExtra(EXTRA_SOUND, block.alertSound)
+                                    putExtra(EXTRA_VIBRATE, block.alertVibrate)
+                                    putExtra(EXTRA_NOTIFICATION, block.alertNotification)
+                                    putExtra(EXTRA_VOICE, block.alertVoice)
+                                    putExtra(EXTRA_DEDUP_KEY, dedupKey)
+                                    putExtra(EXTRA_NOTIF_ID, reqCode)
+                                }
+                                candidates.add(PendingAlarmEntry(preTrigger, reqCode, intent))
+                            }
+                        }
+
+                        // Start alarm
+                        val startCal = DateTimeUtils.dateKeyToCalendar(dateKey).apply {
+                            set(Calendar.HOUR_OF_DAY, (block.startMinutes / 60).coerceIn(0, 23))
+                            set(Calendar.MINUTE, (block.startMinutes % 60).coerceIn(0, 59))
+                            set(Calendar.SECOND, 0)
+                            set(Calendar.MILLISECOND, 0)
+                        }
+                        val startTrigger = startCal.timeInMillis
+                        if (startTrigger > nowMillis + 2_000L) {
+                            val dedupKey = "start_${block.id}_${dateKey}_${block.startMinutes}"
+                            val reqCode = stableRequestCode("start_${block.id}_$dateKey")
+                            val intent = Intent(appContext, RoutineAlarmReceiver::class.java).apply {
+                                action = ACTION_BLOCK_ALARM
+                                putExtra(EXTRA_TITLE, block.title)
+                                putExtra(EXTRA_IS_PRE_ALARM, false)
+                                putExtra(EXTRA_PRE_ALARM_MINUTES, 0)
+                                putExtra(EXTRA_SOUND, block.alertSound)
+                                putExtra(EXTRA_VIBRATE, block.alertVibrate)
+                                putExtra(EXTRA_NOTIFICATION, block.alertNotification)
+                                putExtra(EXTRA_VOICE, block.alertVoice)
+                                putExtra(EXTRA_DEDUP_KEY, dedupKey)
+                                putExtra(EXTRA_NOTIF_ID, reqCode)
+                            }
+                            candidates.add(PendingAlarmEntry(startTrigger, reqCode, intent))
+                        }
+                    }
+                }
+
+                // 2. Schedule Pending Ledger Payment Reminders
+                ledgerReminders.forEach { reminder ->
+                    if (reminder.isCompleted || !reminder.alertEnabled) return@forEach
+                    val cal = DateTimeUtils.dateKeyToCalendar(reminder.dateKey).apply {
+                        set(Calendar.HOUR_OF_DAY, (reminder.timeMinutes / 60).coerceIn(0, 23))
+                        set(Calendar.MINUTE, (reminder.timeMinutes % 60).coerceIn(0, 59))
+                        set(Calendar.SECOND, 0)
+                        set(Calendar.MILLISECOND, 0)
+                    }
+                    val trigger = cal.timeInMillis
+                    if (trigger > nowMillis + 2_000L) {
+                        val dedupKey = "lrem_${reminder.id}_${reminder.dateKey}_${reminder.timeMinutes}"
+                        val reqCode = stableRequestCode("lrem_${reminder.id}_${reminder.dateKey}_${reminder.timeMinutes}")
+                        val amountText = if (reminder.amount > 0.01) {
+                            " (Rs ${String.format(java.util.Locale.US, "%.0f", reminder.amount)})"
+                        } else ""
+                        val body = buildString {
+                            append(reminder.title)
+                            append(amountText)
+                            if (reminder.partyName.isNotBlank()) append(" · ${reminder.partyName}")
+                            if (reminder.description.isNotBlank()) append(" — ${reminder.description}")
+                        }
+                        val spoken = "Payment reminder: ${reminder.title}$amountText."
+                        val intent = Intent(appContext, RoutineAlarmReceiver::class.java).apply {
+                            action = ACTION_LEDGER_REMINDER_ALARM
+                            putExtra(EXTRA_TITLE, reminder.title)
+                            putExtra(EXTRA_VOICE, reminder.alertVoice)
+                            putExtra(EXTRA_DEDUP_KEY, dedupKey)
+                            putExtra(EXTRA_CUSTOM_BODY, body)
+                            putExtra(EXTRA_CUSTOM_SPOKEN, spoken)
+                            putExtra(EXTRA_NOTIF_ID, reqCode)
+                        }
+                        candidates.add(PendingAlarmEntry(trigger, reqCode, intent))
+                    }
+                }
+
+                // Schedule top upcoming alarms within Android's safe limit
+                val scheduledCodes = mutableSetOf<String>()
+                candidates
+                    .sortedBy { it.triggerAtMillis }
+                    .take(MAX_SCHEDULED_ALARMS)
+                    .forEach { entry ->
+                        val pending = PendingIntent.getBroadcast(
+                            appContext,
+                            entry.requestCode,
+                            entry.intent,
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                        )
+                        scheduleSingle(appContext, alarmManager, entry.triggerAtMillis, pending)
+                        scheduledCodes.add(entry.requestCode.toString())
+                    }
+
+                // 3. Schedule daily midnight rollover alarm at 00:05 AM tomorrow so recurring blocks never stop
+                val tomorrowRollover = DateTimeUtils.dateKeyToCalendar(DateTimeUtils.addDays(todayKey, 1)).apply {
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 5)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                val rolloverIntent = Intent(appContext, RoutineAlarmReceiver::class.java).apply {
+                    action = ACTION_DAILY_ROLLOVER
+                }
+                val rolloverPending = PendingIntent.getBroadcast(
+                    appContext,
+                    DAILY_ROLLOVER_REQUEST_CODE,
+                    rolloverIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                scheduleSingle(appContext, alarmManager, tomorrowRollover.timeInMillis, rolloverPending)
+
+                prefsStore.edit().putStringSet(KEY_REQUEST_CODES, scheduledCodes).apply()
+            } catch (_: Exception) {
+                // Safe guard for unit test environments or restricted OEM policies
+            }
+        }
+    }
+
+    private fun scheduleSingle(
+        context: Context,
+        alarmManager: AlarmManager,
+        triggerAtMillis: Long,
+        pendingIntent: PendingIntent
+    ) {
+        if (canScheduleExactAlarms(context)) {
+            val showIntent = PendingIntent.getActivity(
+                context,
+                0,
+                Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            alarmManager.setAlarmClock(
+                AlarmManager.AlarmClockInfo(triggerAtMillis, showIntent),
+                pendingIntent
+            )
+        } else {
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                triggerAtMillis,
+                pendingIntent
+            )
+        }
+    }
+
+    private fun cancelPendingIntent(
+        context: Context,
+        alarmManager: AlarmManager,
+        requestCode: Int,
+        action: String
+    ) {
+        val intent = Intent(context, RoutineAlarmReceiver::class.java).apply {
+            this.action = action
+        }
+        val existing = PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (existing != null) {
+            alarmManager.cancel(existing)
+            existing.cancel()
+        }
+    }
+
+    private fun stableRequestCode(key: String): Int {
+        val h = abs(key.hashCode())
+        return (h % 800_000_000) + 10_000
+    }
+
+    private fun occursOnDate(block: TimeBlockEntity, targetDateKey: String): Boolean {
+        return when (block.parsedRepeatType()) {
+            RepeatType.ONE_TIME -> block.dateKey == targetDateKey
+            RepeatType.DAILY -> DateTimeUtils.daysBetween(block.dateKey, targetDateKey) >= 0
+            RepeatType.WEEKLY -> {
+                val daysDiff = DateTimeUtils.daysBetween(block.dateKey, targetDateKey)
+                val dow = DateTimeUtils.dayOfWeekIso(targetDateKey)
+                daysDiff >= 0 && block.parsedWeeklyDays().contains(dow)
+            }
+            RepeatType.CUSTOM_INTERVAL -> {
+                val daysDiff = DateTimeUtils.daysBetween(block.dateKey, targetDateKey)
+                val interval = block.intervalDays.coerceAtLeast(1)
+                daysDiff >= 0 && (daysDiff % interval == 0)
+            }
+        }
+    }
+}

@@ -71,8 +71,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.alarm.RoutineAlarmScheduler
 import com.example.data.TagEntity
 import com.example.data.TimeBlockEntity
 import com.example.ui.components.BlockEditorSheet
@@ -148,6 +151,11 @@ fun CadenceApp(
     var showNewActivityDialog by remember { mutableStateOf(false) }
     var showAlertCalendar by remember { mutableStateOf(false) }
     var hasNotifPermission by remember { mutableStateOf(viewModel.alertEngine.hasNotificationPermission()) }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        hasNotifPermission = viewModel.alertEngine.hasNotificationPermission()
+        RoutineAlarmScheduler.rescheduleAllAsync(context)
+    }
 
     BackHandler(enabled = workspace == AppWorkspace.ROUTINE && showSettings) {
         showSettings = false

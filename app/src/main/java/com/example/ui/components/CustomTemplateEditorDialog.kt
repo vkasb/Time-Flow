@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -39,9 +38,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -421,33 +417,21 @@ fun CustomTemplateEditorDialog(
     timePickerTarget?.let { (idx, isStart) ->
         val current = draftBlocks.getOrNull(idx) ?: return@let
         val initialMins = if (isStart) current.startMinutes else current.endMinutes
-        val state = rememberTimePickerState(
-            initialHour = (initialMins / 60).coerceIn(0, 23),
-            initialMinute = (initialMins % 60).coerceIn(0, 59),
-            is24Hour = use24HourFormat
-        )
-        AlertDialog(
-            onDismissRequest = { timePickerTarget = null },
-            title = { Text(if (isStart) "Block Start Time" else "Block End Time") },
-            text = { TimePicker(state = state) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val picked = state.hour * 60 + state.minute
-                        if (isStart) {
-                            val dur = (current.endMinutes - current.startMinutes).coerceAtLeast(30)
-                            val newEnd = (picked + dur).coerceAtMost(1440)
-                            draftBlocks[idx] = current.copy(startMinutes = picked, endMinutes = newEnd)
-                        } else {
-                            val clampedEnd = picked.coerceAtLeast((current.startMinutes + 15).coerceAtMost(1440))
-                            draftBlocks[idx] = current.copy(endMinutes = clampedEnd)
-                        }
-                        timePickerTarget = null
-                    }
-                ) { Text("OK") }
-            },
-            dismissButton = {
-                TextButton(onClick = { timePickerTarget = null }) { Text("Cancel") }
+        CadenceTimePickerDialog(
+            initialMinutes = initialMins,
+            is24Hour = use24HourFormat,
+            title = if (isStart) "Block Start Time" else "Block End Time",
+            onDismiss = { timePickerTarget = null },
+            onConfirm = { picked ->
+                if (isStart) {
+                    val dur = (current.endMinutes - current.startMinutes).coerceAtLeast(30)
+                    val newEnd = (picked + dur).coerceAtMost(1440)
+                    draftBlocks[idx] = current.copy(startMinutes = picked, endMinutes = newEnd)
+                } else {
+                    val clampedEnd = picked.coerceAtLeast((current.startMinutes + 15).coerceAtMost(1440))
+                    draftBlocks[idx] = current.copy(endMinutes = clampedEnd)
+                }
+                timePickerTarget = null
             }
         )
     }

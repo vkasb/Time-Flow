@@ -111,4 +111,57 @@ class TemplateCascadeTest {
         assertTrue(afterBlocks.any { it.id == "standalone_1" && it.sourceTemplateId == null })
         assertTrue(afterCompletions.isEmpty())
     }
+
+    @Test
+    fun template_auto_fills_empty_time_slots_and_skips_them_when_applied() = runBlocking {
+        repository.saveCustomTemplate(
+            existingId = "tpl_empty_test",
+            name = "School Routine",
+            description = "Morning & afternoon slots",
+            emoji = "🏫",
+            blocks = listOf(
+                TemplateBlockDto("Morning Assembly", 480, 510, "tag_study", "📚", "#1D4ED8"),
+                TemplateBlockDto("Math Period", 600, 660, "tag_study", "📐", "#E11D48")
+            )
+        )
+
+        val savedTemplate = db.cadenceDao().getTemplatesSnapshot().first { it.id == "tpl_empty_test" }
+        val blocks = repository.normalizeTemplateBlocksWithEmptyTime(
+            listOf(
+                TemplateBlockDto("Morning Assembly", 480, 510, "tag_study", "📚", "#1D4ED8"),
+                TemplateBlockDto("Math Period", 600, 660, "tag_study", "📐", "#E11D48")
+            )
+        )
+
+        // Should produce 5 segments covering full 0..1440 day:
+        // [0..480 Empty Time], [480..510 Assembly], [510..600 Empty Time], [600..660 Math], [660..1440 Empty Time]
+        assertEquals(5, blocks.size)
+        assertTrue(blocks[0].isEmptyTime())
+        assertEquals(0, blocks[0].startMinutes)
+        assertEquals(480, blocks[0].endMinutes)
+        assertEquals("Empty Time", blocks[0].title)
+        assertEquals(false, blocks[0].reminderEnabled)
+
+        assertEquals("Morning Assembly", blocks[1].title)
+
+        assertTrue(blocks[2].isEmptyTime())
+        assertEquals(510, blocks[2].startMinutes)
+        assertEquals(600, blocks[2].endMinutes)
+
+        assertEquals("Math Period", blocks[3].title)
+
+        assertTrue(blocks[4].isEmptyTime())
+        assertEquals(660, blocks[4].startMinutes)
+        assertEquals(1440, blocks[4].endMinutes)
+
+        val model = DayTemplateUiModel(entity = savedTemplate, blocks = blocks)
+        assertEquals(2, model.activeBlocksCount)
+        assertEquals(3, model.emptySlotsCount)
+        assertEquals(90, model.totalMinutes)
+
+        repository.applyTemplateToDate(model, "2026-11-29", replaceExistingOneTime = true)
+        val applied = db.cadenceDao().getAllBlocksSnapshot().filter { it.sourceTemplateId == "tpl_empty_test" }
+        assertEquals(2, applied.size)
+        assertTrue(applied.none { it.tagId == TemplateBlockDto.EMPTY_TIME_TAG_ID })
+    }
 }

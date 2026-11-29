@@ -49,9 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -666,7 +664,7 @@ fun BlockEditorSheet(
     }
 
     if (showStartPicker) {
-        TimePickerModal(
+        CadenceTimePickerDialog(
             initialMinutes = startMinutes,
             is24Hour = use24HourFormat,
             title = "Select Start Time",
@@ -681,7 +679,7 @@ fun BlockEditorSheet(
     }
 
     if (showEndPicker) {
-        TimePickerModal(
+        CadenceTimePickerDialog(
             initialMinutes = endMinutes.coerceAtMost(1439),
             is24Hour = use24HourFormat,
             title = "Select End Time",
@@ -734,42 +732,4 @@ private fun TimeSelectorCard(
             }
         }
     }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TimePickerModal(
-    initialMinutes: Int,
-    is24Hour: Boolean,
-    title: String,
-    onDismiss: () -> Unit,
-    onConfirm: (Int) -> Unit
-) {
-    val state = rememberTimePickerState(
-        initialHour = (initialMinutes / 60).coerceIn(0, 23),
-        initialMinute = (initialMinutes % 60).coerceIn(0, 59),
-        is24Hour = is24Hour
-    )
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                TimePicker(state = state)
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(state.hour * 60 + state.minute) }) {
-                Text("OK")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        }
-    )
 }

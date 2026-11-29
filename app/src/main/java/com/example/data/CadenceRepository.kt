@@ -103,31 +103,74 @@ class CadenceRepository(
     }
 
     // --- Day Templates ---
+    fun normalizeTemplateBlocksWithEmptyTime(blocks: List<TemplateBlockDto>): List<TemplateBlockDto> {
+        val realBlocks = blocks
+            .filter { !it.isEmptyTime() }
+            .sortedWith(compareBy<TemplateBlockDto> { it.startMinutes }.thenBy { it.endMinutes })
+        if (realBlocks.isEmpty()) return emptyList()
+
+        val result = mutableListOf<TemplateBlockDto>()
+        var cursor = 0
+        realBlocks.forEach { block ->
+            val clampedStart = block.startMinutes.coerceIn(0, 1439)
+            val clampedEnd = block.endMinutes.coerceIn(clampedStart + 1, 1440)
+            if (clampedStart > cursor) {
+                result.add(makeEmptyTimeBlock(cursor, clampedStart))
+            }
+            result.add(block.copy(startMinutes = clampedStart, endMinutes = clampedEnd))
+            cursor = maxOf(cursor, clampedEnd)
+        }
+        if (cursor < 1440) {
+            result.add(makeEmptyTimeBlock(cursor, 1440))
+        }
+        return result
+    }
+
+    private fun makeEmptyTimeBlock(startMinutes: Int, endMinutes: Int): TemplateBlockDto {
+        return TemplateBlockDto(
+            title = "Empty Time",
+            startMinutes = startMinutes,
+            endMinutes = endMinutes,
+            tagId = TemplateBlockDto.EMPTY_TIME_TAG_ID,
+            emoji = "⏳",
+            colorHex = "#64748B",
+            notes = "Auto-filled empty time slot",
+            reminderEnabled = false,
+            preAlarmMinutes = 0,
+            alertSound = false,
+            alertVibrate = false,
+            alertNotification = false,
+            alertVoice = false
+        )
+    }
+
     suspend fun saveDayAsTemplate(
         name: String,
         description: String,
         emoji: String,
         blocksOnDay: List<TimeBlockEntity>
     ) {
-        val dtos = blocksOnDay
-            .sortedBy { it.startMinutes }
-            .map { b ->
-                TemplateBlockDto(
-                    title = b.title,
-                    startMinutes = b.startMinutes,
-                    endMinutes = b.endMinutes,
-                    tagId = b.tagId,
-                    emoji = b.emoji,
-                    colorHex = b.colorHex,
-                    notes = b.notes,
-                    reminderEnabled = b.reminderEnabled,
-                    preAlarmMinutes = b.preAlarmMinutes,
-                    alertSound = b.alertSound,
-                    alertVibrate = b.alertVibrate,
-                    alertNotification = b.alertNotification,
-                    alertVoice = b.alertVoice
-                )
-            }
+        val dtos = normalizeTemplateBlocksWithEmptyTime(
+            blocksOnDay
+                .sortedBy { it.startMinutes }
+                .map { b ->
+                    TemplateBlockDto(
+                        title = b.title,
+                        startMinutes = b.startMinutes,
+                        endMinutes = b.endMinutes,
+                        tagId = b.tagId,
+                        emoji = b.emoji,
+                        colorHex = b.colorHex,
+                        notes = b.notes,
+                        reminderEnabled = b.reminderEnabled,
+                        preAlarmMinutes = b.preAlarmMinutes,
+                        alertSound = b.alertSound,
+                        alertVibrate = b.alertVibrate,
+                        alertNotification = b.alertNotification,
+                        alertVoice = b.alertVoice
+                    )
+                }
+        )
         val json = encodeTemplateBlocks(dtos)
         dao.upsertTemplate(
             DayTemplateEntity(
@@ -148,8 +191,8 @@ class CadenceRepository(
         emoji: String,
         blocks: List<TemplateBlockDto>
     ) {
-        val sorted = blocks.sortedBy { it.startMinutes }
-        val json = encodeTemplateBlocks(sorted)
+        val normalized = normalizeTemplateBlocksWithEmptyTime(blocks)
+        val json = encodeTemplateBlocks(normalized)
         dao.upsertTemplate(
             DayTemplateEntity(
                 id = existingId ?: UUID.randomUUID().toString(),
@@ -178,27 +221,29 @@ class CadenceRepository(
                 dao.deleteBlockById(it.id)
             }
         }
-        val created = template.blocks.map { dto ->
-            TimeBlockEntity(
-                id = UUID.randomUUID().toString(),
-                title = dto.title,
-                startMinutes = dto.startMinutes,
-                endMinutes = dto.endMinutes,
-                tagId = dto.tagId,
-                emoji = dto.emoji,
-                colorHex = dto.colorHex,
-                notes = dto.notes,
-                repeatType = RepeatType.ONE_TIME.name,
-                dateKey = targetDateKey,
-                reminderEnabled = dto.reminderEnabled,
-                preAlarmMinutes = dto.preAlarmMinutes,
-                alertSound = dto.alertSound,
-                alertVibrate = dto.alertVibrate,
-                alertNotification = dto.alertNotification,
-                alertVoice = dto.alertVoice,
-                sourceTemplateId = template.entity.id
-            )
-        }
+        val created = template.blocks
+            .filter { !it.isEmptyTime() }
+            .map { dto ->
+                TimeBlockEntity(
+                    id = UUID.randomUUID().toString(),
+                    title = dto.title,
+                    startMinutes = dto.startMinutes,
+                    endMinutes = dto.endMinutes,
+                    tagId = dto.tagId,
+                    emoji = dto.emoji,
+                    colorHex = dto.colorHex,
+                    notes = dto.notes,
+                    repeatType = RepeatType.ONE_TIME.name,
+                    dateKey = targetDateKey,
+                    reminderEnabled = dto.reminderEnabled,
+                    preAlarmMinutes = dto.preAlarmMinutes,
+                    alertSound = dto.alertSound,
+                    alertVibrate = dto.alertVibrate,
+                    alertNotification = dto.alertNotification,
+                    alertVoice = dto.alertVoice,
+                    sourceTemplateId = template.entity.id
+                )
+            }
         dao.upsertBlocks(created)
     }
 
@@ -213,28 +258,30 @@ class CadenceRepository(
     ) {
         if (selectedWeekdays.isEmpty()) return
         val csv = selectedWeekdays.sorted().joinToString(",")
-        val created = template.blocks.map { dto ->
-            TimeBlockEntity(
-                id = UUID.randomUUID().toString(),
-                title = dto.title,
-                startMinutes = dto.startMinutes,
-                endMinutes = dto.endMinutes,
-                tagId = dto.tagId,
-                emoji = dto.emoji,
-                colorHex = dto.colorHex,
-                notes = dto.notes,
-                repeatType = RepeatType.WEEKLY.name,
-                dateKey = startDateKey,
-                weeklyDaysCsv = csv,
-                reminderEnabled = dto.reminderEnabled,
-                preAlarmMinutes = dto.preAlarmMinutes,
-                alertSound = dto.alertSound,
-                alertVibrate = dto.alertVibrate,
-                alertNotification = dto.alertNotification,
-                alertVoice = dto.alertVoice,
-                sourceTemplateId = template.entity.id
-            )
-        }
+        val created = template.blocks
+            .filter { !it.isEmptyTime() }
+            .map { dto ->
+                TimeBlockEntity(
+                    id = UUID.randomUUID().toString(),
+                    title = dto.title,
+                    startMinutes = dto.startMinutes,
+                    endMinutes = dto.endMinutes,
+                    tagId = dto.tagId,
+                    emoji = dto.emoji,
+                    colorHex = dto.colorHex,
+                    notes = dto.notes,
+                    repeatType = RepeatType.WEEKLY.name,
+                    dateKey = startDateKey,
+                    weeklyDaysCsv = csv,
+                    reminderEnabled = dto.reminderEnabled,
+                    preAlarmMinutes = dto.preAlarmMinutes,
+                    alertSound = dto.alertSound,
+                    alertVibrate = dto.alertVibrate,
+                    alertNotification = dto.alertNotification,
+                    alertVoice = dto.alertVoice,
+                    sourceTemplateId = template.entity.id
+                )
+            }
         dao.upsertBlocks(created)
     }
 
@@ -717,7 +764,7 @@ class CadenceRepository(
                 name = "Weekday Study",
                 description = "Balanced deep study blocks, movement, work, and recovery.",
                 emoji = "📚",
-                blocksJson = encodeTemplateBlocks(weekdayStudy),
+                blocksJson = encodeTemplateBlocks(normalizeTemplateBlocksWithEmptyTime(weekdayStudy)),
                 createdAt = now
             ),
             DayTemplateEntity(
@@ -725,7 +772,7 @@ class CadenceRepository(
                 name = "Exam Prep Sprint",
                 description = "Structured active recall, timed mock test, and error analysis.",
                 emoji = "🎯",
-                blocksJson = encodeTemplateBlocks(examPrep),
+                blocksJson = encodeTemplateBlocks(normalizeTemplateBlocksWithEmptyTime(examPrep)),
                 createdAt = now - 1000
             ),
             DayTemplateEntity(
@@ -733,7 +780,7 @@ class CadenceRepository(
                 name = "Weekend Recharge",
                 description = "Restorative pace with workout, creative time, and weekly prep.",
                 emoji = "🌿",
-                blocksJson = encodeTemplateBlocks(weekend),
+                blocksJson = encodeTemplateBlocks(normalizeTemplateBlocksWithEmptyTime(weekend)),
                 createdAt = now - 2000
             )
         )

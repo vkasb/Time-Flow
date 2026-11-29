@@ -110,12 +110,20 @@ fun TemplatesScreen(
 
     if (activeTemplate != null && editingBlockIndex != null) {
         val editingIndex = editingBlockIndex
-        val existingBlock = activeTemplate.blocks.getOrNull(editingIndex)
-        val suggestedStart = remember(activeTemplate.blocks) {
-            val lastEnd = activeTemplate.blocks.maxOfOrNull { it.endMinutes }
+        val rawBlock = activeTemplate.blocks.getOrNull(editingIndex)
+        val isFillingEmptySlot = rawBlock?.isEmptyTime() == true
+        val existingBlock = if (isFillingEmptySlot) null else rawBlock
+        val suggestedStart = if (isFillingEmptySlot && rawBlock != null) {
+            rawBlock.startMinutes
+        } else {
+            val lastEnd = activeTemplate.blocks.filter { !it.isEmptyTime() }.maxOfOrNull { it.endMinutes }
             if (lastEnd != null && lastEnd < 23 * 60) lastEnd else 9 * 60
         }
-        val suggestedEnd = (suggestedStart + 40).coerceAtMost(1440)
+        val suggestedEnd = if (isFillingEmptySlot && rawBlock != null) {
+            rawBlock.endMinutes.coerceAtLeast(suggestedStart + 5)
+        } else {
+            (suggestedStart + 40).coerceAtMost(1440)
+        }
 
         TemplateBlockEditorScreen(
             templateName = activeTemplate.entity.name,
@@ -127,9 +135,14 @@ fun TemplatesScreen(
             use24h = uiState.preferences.use24HourFormat,
             onClose = { onChangeEditingBlockIndex(null) },
             onSave = { updatedDto ->
-                val mutable = activeTemplate.blocks.toMutableList()
-                if (editingIndex in mutable.indices) {
-                    mutable[editingIndex] = updatedDto
+                val mutable = activeTemplate.blocks.filter { !it.isEmptyTime() }.toMutableList()
+                if (existingBlock != null && editingIndex in activeTemplate.blocks.indices) {
+                    val nonEmptyIndex = activeTemplate.blocks.take(editingIndex).count { !it.isEmptyTime() }
+                    if (nonEmptyIndex in mutable.indices) {
+                        mutable[nonEmptyIndex] = updatedDto
+                    } else {
+                        mutable.add(updatedDto)
+                    }
                 } else {
                     mutable.add(updatedDto)
                 }
@@ -145,9 +158,10 @@ fun TemplatesScreen(
             },
             onDelete = if (existingBlock != null) {
                 {
-                    val mutable = activeTemplate.blocks.toMutableList()
-                    if (editingIndex in mutable.indices) {
-                        mutable.removeAt(editingIndex)
+                    val mutable = activeTemplate.blocks.filter { !it.isEmptyTime() }.toMutableList()
+                    val nonEmptyIndex = activeTemplate.blocks.take(editingIndex).count { !it.isEmptyTime() }
+                    if (nonEmptyIndex in mutable.indices) {
+                        mutable.removeAt(nonEmptyIndex)
                         onSaveCustomTemplate(
                             activeTemplate.entity.id,
                             activeTemplate.entity.name,
@@ -472,7 +486,8 @@ private fun DayTemplateCard(
                     )
                     Text(
                         text = buildString {
-                            append("1 day · ${template.blocks.size} blocks · ${DateTimeUtils.formatDuration(template.totalMinutes)}")
+                            append("1 day · ${template.activeBlocksCount} blocks · ${DateTimeUtils.formatDuration(template.totalMinutes)}")
+                            if (template.emptySlotsCount > 0) append(" · ${template.emptySlotsCount} empty")
                             if (appliedCount > 0) append(" · $appliedCount active")
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -536,7 +551,7 @@ private fun DayTemplateCard(
                     color = trackColor,
                     cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
                 )
-                template.blocks.forEach { b ->
+                template.blocks.filter { !it.isEmptyTime() }.forEach { b ->
                     val leftX = (b.startMinutes / 1440f) * size.width
                     val widthPx = ((b.endMinutes - b.startMinutes) / 1440f * size.width).coerceAtLeast(4f)
                     drawRoundRect(
@@ -833,7 +848,7 @@ private fun ApplyTemplateDialog(
                 },
                 modifier = Modifier.testTag("confirm_apply_template_button")
             ) {
-                Text("Apply (${template.blocks.size} blocks)")
+                Text("Apply (${template.activeBlocksCount} blocks)")
             }
         },
         dismissButton = {
