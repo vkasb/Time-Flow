@@ -544,12 +544,28 @@ fun BlockEditorSheet(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         FilterChip(
-                            selected = alertSound,
-                            onClick = { alertSound = !alertSound },
+                            selected = alertSound && !alertVoice,
+                            onClick = {
+                                val next = !(alertSound && !alertVoice)
+                                alertSound = next
+                                if (next) alertVoice = false
+                            },
                             leadingIcon = {
                                 Icon(Icons.Default.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp))
                             },
                             label = { Text(stringResource(R.string.alert_sound)) }
+                        )
+                        FilterChip(
+                            selected = alertVoice,
+                            onClick = {
+                                val next = !alertVoice
+                                alertVoice = next
+                                if (next) alertSound = false
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Default.RecordVoiceOver, contentDescription = null, modifier = Modifier.size(16.dp))
+                            },
+                            label = { Text(stringResource(R.string.alert_voice)) }
                         )
                         FilterChip(
                             selected = alertVibrate,
@@ -566,14 +582,6 @@ fun BlockEditorSheet(
                                 Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
                             },
                             label = { Text(stringResource(R.string.alert_notification)) }
-                        )
-                        FilterChip(
-                            selected = alertVoice,
-                            onClick = { alertVoice = !alertVoice },
-                            leadingIcon = {
-                                Icon(Icons.Default.RecordVoiceOver, contentDescription = null, modifier = Modifier.size(16.dp))
-                            },
-                            label = { Text(stringResource(R.string.alert_voice)) }
                         )
                     }
                 }

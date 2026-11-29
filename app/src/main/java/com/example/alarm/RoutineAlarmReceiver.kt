@@ -4,7 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
-import com.example.data.PreferencesRepository
+import androidx.core.content.ContextCompat
 import com.example.util.AlertEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,8 +20,8 @@ class RoutineAlarmReceiver : BroadcastReceiver() {
 
         val pm = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val wakeLock = try {
-            pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "cadence:alarm_wake")?.apply {
-                acquire(15_000L)
+            pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "cadence:alarm_receiver")?.apply {
+                acquire(10_000L)
             }
         } catch (_: Exception) {
             null
@@ -39,34 +39,11 @@ class RoutineAlarmReceiver : BroadcastReceiver() {
                             ?: "blk_${System.currentTimeMillis()}"
                         val alertEngine = AlertEngine.getInstance(appContext)
                         if (alertEngine.markAlertFiredIfNew(dedupKey)) {
-                            val prefs = PreferencesRepository(appContext).getSnapshot()
-                            val title = intent.getStringExtra(RoutineAlarmScheduler.EXTRA_TITLE) ?: "Scheduled Block"
-                            val isPreAlarm = intent.getBooleanExtra(RoutineAlarmScheduler.EXTRA_IS_PRE_ALARM, false)
-                            val preMins = intent.getIntExtra(RoutineAlarmScheduler.EXTRA_PRE_ALARM_MINUTES, 0)
-                            val blockSound = intent.getBooleanExtra(RoutineAlarmScheduler.EXTRA_SOUND, true)
-                            val blockVibrate = intent.getBooleanExtra(RoutineAlarmScheduler.EXTRA_VIBRATE, true)
-                            val blockNotif = intent.getBooleanExtra(RoutineAlarmScheduler.EXTRA_NOTIFICATION, true)
-                            val blockVoice = intent.getBooleanExtra(RoutineAlarmScheduler.EXTRA_VOICE, true)
-                            val notifId = intent.getIntExtra(RoutineAlarmScheduler.EXTRA_NOTIF_ID, title.hashCode())
-
-                            alertEngine.triggerBlockAlertBlocking(
-                                title = title,
-                                isPreAlarm = isPreAlarm,
-                                preAlarmMinutes = preMins,
-                                sound = blockSound && (prefs.chimeEnabled || prefs.systemRingtoneEnabled),
-                                vibrate = blockVibrate,
-                                notification = blockNotif,
-                                voice = blockVoice && prefs.voiceAlertEnabled,
-                                voiceLanguage = prefs.voiceLanguage,
-                                alertTone = prefs.selectedTone,
-                                preferredVoiceName = prefs.preferredVoiceName,
-                                systemRingtoneEnabled = prefs.systemRingtoneEnabled,
-                                systemRingtoneUri = prefs.systemRingtoneUri,
-                                flashEnabled = prefs.flashAlertEnabled,
-                                notificationId = notifId
-                            )
+                            val serviceIntent = AlarmAudioService.createBlockAlarmIntent(appContext, intent)
+                            ContextCompat.startForegroundService(appContext, serviceIntent)
+                        } else {
+                            RoutineAlarmScheduler.rescheduleAll(appContext)
                         }
-                        RoutineAlarmScheduler.rescheduleAll(appContext)
                     }
 
                     RoutineAlarmScheduler.ACTION_LEDGER_REMINDER_ALARM -> {
@@ -74,34 +51,11 @@ class RoutineAlarmReceiver : BroadcastReceiver() {
                             ?: "lrem_${System.currentTimeMillis()}"
                         val alertEngine = AlertEngine.getInstance(appContext)
                         if (alertEngine.markAlertFiredIfNew(dedupKey)) {
-                            val prefs = PreferencesRepository(appContext).getSnapshot()
-                            val title = intent.getStringExtra(RoutineAlarmScheduler.EXTRA_TITLE) ?: "Payment Reminder"
-                            val remVoice = intent.getBooleanExtra(RoutineAlarmScheduler.EXTRA_VOICE, true)
-                            val body = intent.getStringExtra(RoutineAlarmScheduler.EXTRA_CUSTOM_BODY) ?: title
-                            val spoken = intent.getStringExtra(RoutineAlarmScheduler.EXTRA_CUSTOM_SPOKEN) ?: body
-                            val notifId = intent.getIntExtra(RoutineAlarmScheduler.EXTRA_NOTIF_ID, title.hashCode())
-
-                            alertEngine.triggerBlockAlertBlocking(
-                                title = title,
-                                isPreAlarm = false,
-                                preAlarmMinutes = 0,
-                                sound = prefs.chimeEnabled || prefs.systemRingtoneEnabled,
-                                vibrate = true,
-                                notification = true,
-                                voice = remVoice && prefs.voiceAlertEnabled,
-                                voiceLanguage = prefs.voiceLanguage,
-                                alertTone = prefs.selectedTone,
-                                preferredVoiceName = prefs.preferredVoiceName,
-                                systemRingtoneEnabled = prefs.systemRingtoneEnabled,
-                                systemRingtoneUri = prefs.systemRingtoneUri,
-                                flashEnabled = prefs.flashAlertEnabled,
-                                customNotifTitle = "Payment Reminder",
-                                customBody = body,
-                                customSpoken = spoken,
-                                notificationId = notifId
-                            )
+                            val serviceIntent = AlarmAudioService.createLedgerReminderIntent(appContext, intent)
+                            ContextCompat.startForegroundService(appContext, serviceIntent)
+                        } else {
+                            RoutineAlarmScheduler.rescheduleAll(appContext)
                         }
-                        RoutineAlarmScheduler.rescheduleAll(appContext)
                     }
                 }
             } finally {

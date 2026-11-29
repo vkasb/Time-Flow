@@ -1,7 +1,10 @@
 package com.example.ui
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -10,6 +13,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,25 +25,40 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AlarmOn
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.LocalOffer
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PieChart
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
@@ -49,14 +69,17 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -150,19 +173,29 @@ fun CadenceApp(
     var editingTemplateBlockIndex by remember { mutableStateOf<Int?>(null) }
     var showNewActivityDialog by remember { mutableStateOf(false) }
     var showAlertCalendar by remember { mutableStateOf(false) }
+    val isPlayingAudio by viewModel.alertEngine.isPlayingAudio.collectAsStateWithLifecycle()
     var hasNotifPermission by remember { mutableStateOf(viewModel.alertEngine.hasNotificationPermission()) }
+    var exactAlarmAllowed by remember { mutableStateOf(RoutineAlarmScheduler.canScheduleExactAlarms(context)) }
+    var fullScreenIntentAllowed by remember { mutableStateOf(RoutineAlarmScheduler.canUseFullScreenIntent(context)) }
+    var notifPromptAttempts by remember { mutableIntStateOf(0) }
+    var autoPromptedNotif by remember { mutableStateOf(false) }
+
+    val allMandatoryPermissionsGranted = hasNotifPermission && exactAlarmAllowed && fullScreenIntentAllowed
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         hasNotifPermission = viewModel.alertEngine.hasNotificationPermission()
+        exactAlarmAllowed = RoutineAlarmScheduler.canScheduleExactAlarms(context)
+        fullScreenIntentAllowed = RoutineAlarmScheduler.canUseFullScreenIntent(context)
         RoutineAlarmScheduler.rescheduleAllAsync(context)
     }
 
-    BackHandler(enabled = workspace == AppWorkspace.ROUTINE && showSettings) {
+    BackHandler(enabled = allMandatoryPermissionsGranted && workspace == AppWorkspace.ROUTINE && showSettings) {
         showSettings = false
     }
 
     BackHandler(
-        enabled = workspace == AppWorkspace.ROUTINE &&
+        enabled = allMandatoryPermissionsGranted &&
+            workspace == AppWorkspace.ROUTINE &&
             !showSettings &&
             currentTab != CadenceDestination.TIMELINE &&
             !(currentTab == CadenceDestination.TEMPLATES && activeTemplateId != null)
@@ -170,17 +203,37 @@ fun CadenceApp(
         currentTab = CadenceDestination.TIMELINE
     }
 
-    BackHandler(enabled = workspace == AppWorkspace.LEDGER && ledgerTab == LedgerDestination.LEDGERS && ledgerState.selectedPartyId == null) {
+    BackHandler(enabled = allMandatoryPermissionsGranted && workspace == AppWorkspace.LEDGER && ledgerTab == LedgerDestination.LEDGERS && ledgerState.selectedPartyId == null) {
         workspace = AppWorkspace.ROUTINE
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
+        notifPromptAttempts++
         hasNotifPermission = granted || viewModel.alertEngine.hasNotificationPermission()
+        if (hasNotifPermission) {
+            RoutineAlarmScheduler.rescheduleAllAsync(context)
+        }
         viewModel.showMessage(
-            if (granted) "System notifications enabled!" else "Notification permission denied."
+            if (granted) "System notifications enabled!" else "Notification permission is required for alarms."
         )
+    }
+
+    val settingsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        hasNotifPermission = viewModel.alertEngine.hasNotificationPermission()
+        exactAlarmAllowed = RoutineAlarmScheduler.canScheduleExactAlarms(context)
+        fullScreenIntentAllowed = RoutineAlarmScheduler.canUseFullScreenIntent(context)
+        RoutineAlarmScheduler.rescheduleAllAsync(context)
+    }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission && !autoPromptedNotif) {
+            autoPromptedNotif = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
@@ -231,15 +284,67 @@ fun CadenceApp(
         }
     }
 
-    LaunchedEffect(uiState.activeAlertBanner?.id) {
-        if (uiState.activeAlertBanner != null) {
+    LaunchedEffect(uiState.activeAlertBanner?.id, isPlayingAudio) {
+        if (uiState.activeAlertBanner != null && !isPlayingAudio) {
             delay(8000L)
             viewModel.dismissAlertBanner()
         }
     }
 
     CadenceTheme(themeMode = uiState.preferences.themeMode) {
-        if (workspace == AppWorkspace.LEDGER) {
+        if (!allMandatoryPermissionsGranted) {
+            MandatoryPermissionsGate(
+                hasNotificationPermission = hasNotifPermission,
+                exactAlarmAllowed = exactAlarmAllowed,
+                fullScreenIntentAllowed = fullScreenIntentAllowed,
+                notifPromptAttempts = notifPromptAttempts,
+                onRequestNotifications = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        if (notifPromptAttempts >= 2) {
+                            val appSettings = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = Uri.parse("package:${context.packageName}")
+                            }
+                            settingsPermissionLauncher.launch(appSettings)
+                        } else {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                },
+                onOpenAppSettings = {
+                    val appSettings = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:${context.packageName}")
+                    }
+                    settingsPermissionLauncher.launch(appSettings)
+                },
+                onRequestExactAlarms = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                            data = Uri.parse("package:${context.packageName}")
+                        }
+                        settingsPermissionLauncher.launch(intent)
+                    }
+                },
+                onRequestFullScreenIntent = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                            data = Uri.parse("package:${context.packageName}")
+                        }
+                        settingsPermissionLauncher.launch(intent)
+                    }
+                },
+                onOpenBatteryOptimization = {
+                    try {
+                        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        settingsPermissionLauncher.launch(intent)
+                    } catch (_: Exception) {
+                        val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.parse("package:${context.packageName}")
+                        }
+                        settingsPermissionLauncher.launch(fallback)
+                    }
+                }
+            )
+        } else if (workspace == AppWorkspace.LEDGER) {
             LedgerSuiteShell(
                 ledgerViewModel = ledgerViewModel,
                 selectedTab = ledgerTab,
@@ -459,6 +564,7 @@ fun CadenceApp(
                                     SettingsScreen(
                                         uiState = uiState,
                                         hasNotificationPermission = hasNotifPermission,
+                                        isPlayingAudio = isPlayingAudio,
                                         availableVoices = availableVoices,
                                         onBack = { showSettings = false },
                                         onOpenAlertCalendar = { showAlertCalendar = true },
@@ -475,6 +581,7 @@ fun CadenceApp(
                                         onSetUse24HourFormat = viewModel::setUse24HourFormat,
                                         onSetVoiceLanguage = viewModel::setVoiceLanguage,
                                         onSetAlertTone = viewModel::setAlertTone,
+                                        onSetAudioMode = viewModel::setAudioMode,
                                         onSetGlobalPreAlarmMinutes = viewModel::setGlobalPreAlarmMinutes,
                                         onSetEnforceGlobalPreAlarm = viewModel::setEnforceGlobalPreAlarm,
                                         onSetPreAlarmEnabled = viewModel::setPreAlarmEnabled,
@@ -482,6 +589,7 @@ fun CadenceApp(
                                         onSetVoiceAlertEnabled = viewModel::setVoiceAlertEnabled,
                                         onSetSystemRingtoneEnabled = viewModel::setSystemRingtoneEnabled,
                                         onSetSystemRingtoneUri = viewModel::setSystemRingtone,
+                                        onStopAudioPlayback = viewModel::stopAudioPlayback,
                                         onSetFlashAlertEnabled = viewModel::setFlashAlertEnabled,
                                         onSetPreferredVoiceName = viewModel::setPreferredVoiceName,
                                         onTestVoiceAndSound = {
@@ -638,6 +746,8 @@ fun CadenceApp(
                     uiState.activeAlertBanner?.let { banner ->
                         FloatingAlertBanner(
                             banner = banner,
+                            isPlayingAudio = isPlayingAudio,
+                            onStopAudio = viewModel::stopAudioPlayback,
                             onDismiss = viewModel::dismissAlertBanner
                         )
                     }
@@ -731,6 +841,8 @@ fun CadenceApp(
 @Composable
 private fun FloatingAlertBanner(
     banner: ActiveAlertBanner,
+    isPlayingAudio: Boolean,
+    onStopAudio: () -> Unit,
     onDismiss: () -> Unit
 ) {
     Surface(
@@ -745,7 +857,7 @@ private fun FloatingAlertBanner(
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(text = banner.emoji, fontSize = 24.sp)
             Column(modifier = Modifier.weight(1f)) {
@@ -762,12 +874,278 @@ private fun FloatingAlertBanner(
                     fontWeight = FontWeight.Medium
                 )
             }
+            if (isPlayingAudio) {
+                IconButton(onClick = onStopAudio) {
+                    Icon(
+                        Icons.Default.Stop,
+                        contentDescription = "Stop tone",
+                        tint = MaterialTheme.colorScheme.secondary
+                    )
+                }
+            }
             IconButton(onClick = onDismiss) {
                 Icon(
                     Icons.Default.Close,
                     contentDescription = "Dismiss alert banner",
                     tint = MaterialTheme.colorScheme.onPrimaryContainer
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MandatoryPermissionsGate(
+    hasNotificationPermission: Boolean,
+    exactAlarmAllowed: Boolean,
+    fullScreenIntentAllowed: Boolean,
+    notifPromptAttempts: Int,
+    onRequestNotifications: () -> Unit,
+    onOpenAppSettings: () -> Unit,
+    onRequestExactAlarms: () -> Unit,
+    onRequestFullScreenIntent: () -> Unit,
+    onOpenBatteryOptimization: () -> Unit
+) {
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                modifier = Modifier.size(64.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Security,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = "Required Alarm Permissions",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+
+            Text(
+                text = "To ring alarms reliably when the app is closed, cleared from Recents, or on the lock screen, please allow all mandatory permissions below.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                PermissionGateCard(
+                    icon = Icons.Default.NotificationsActive,
+                    title = "1. Notifications (Mandatory)",
+                    subtitle = "Required to display routine & ledger alerts on lock screen",
+                    granted = hasNotificationPermission,
+                    buttonLabel = if (notifPromptAttempts >= 2) "Open App Settings" else "Allow Notifications",
+                    onGrantClick = onRequestNotifications,
+                    secondaryLabel = if (!hasNotificationPermission) "App Settings" else null,
+                    onSecondaryClick = onOpenAppSettings,
+                    testTag = "gate_notif_button"
+                )
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PermissionGateCard(
+                    icon = Icons.Default.AlarmOn,
+                    title = "2. Exact Background Alarms (Mandatory)",
+                    subtitle = "Required to wake up and ring on exact minute even after clearing Recents",
+                    granted = exactAlarmAllowed,
+                    buttonLabel = "Allow Exact Alarms",
+                    onGrantClick = onRequestExactAlarms,
+                    testTag = "gate_exact_alarm_button"
+                )
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                PermissionGateCard(
+                    icon = Icons.Default.LockOpen,
+                    title = "3. Lock-Screen Alerts (Mandatory)",
+                    subtitle = "Required on Android 14+ to surface alarm alerts when screen is locked",
+                    granted = fullScreenIntentAllowed,
+                    buttonLabel = "Allow Lock-Screen Alerts",
+                    onGrantClick = onRequestFullScreenIntent,
+                    testTag = "gate_fullscreen_button"
+                )
+            }
+
+            // Helpful background reliability option for Oppo/Realme/Xiaomi/Vivo devices
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.BatteryChargingFull,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "Battery Unrestricted (Recommended)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        text = "Prevent phone battery saver from pausing alarms when app is closed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = onOpenBatteryOptimization,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Allow Background Battery Usage")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionGateCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    granted: Boolean,
+    buttonLabel: String,
+    onGrantClick: () -> Unit,
+    secondaryLabel: String? = null,
+    onSecondaryClick: (() -> Unit)? = null,
+    testTag: String
+) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (granted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+            else MaterialTheme.colorScheme.surface
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                width = 1.dp,
+                color = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f),
+                shape = RoundedCornerShape(16.dp)
+            )
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                if (granted) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.CheckCircle,
+                            contentDescription = "Granted",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Granted",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = "Required",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (!granted) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = onGrantClick,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.secondary
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .testTag(testTag)
+                    ) {
+                        Text(buttonLabel, maxLines = 1)
+                    }
+                    if (secondaryLabel != null && onSecondaryClick != null) {
+                        TextButton(onClick = onSecondaryClick) {
+                            Text(secondaryLabel)
+                        }
+                    }
+                }
             }
         }
     }

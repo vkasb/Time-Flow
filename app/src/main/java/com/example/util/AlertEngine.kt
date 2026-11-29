@@ -13,25 +13,36 @@ import android.hardware.camera2.CameraManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.MediaPlayer
+import android.media.Ringtone
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.OpenableColumns
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.alarm.AlarmAudioService
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.Locale
+import kotlin.coroutines.resume
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -74,8 +85,11 @@ data class VoiceProfileOption(
 )
 
 /**
- * Offline Audio Chime Synthesizer, Android System Ringtone Player, Torch Flash Blinker,
- * Haptic Vibrator, System Notification poster, and Human-Like Text-to-Speech alert engine.
+ * Offline Audio Chime Synthesizer, Full-Length Audio File / Ringtone Player,
+ * Torch Flash Blinker, Haptic Vibrator, System Notification poster,
+ * and Human-Like Text-to-Speech engine.
+ *
+ * Enforces mutual exclusivity: either Tone (file/ringtone/chime) OR TTS Voice plays, never both.
  */
 class AlertEngine(private val context: Context) {
 
@@ -84,6 +98,15 @@ class AlertEngine(private val context: Context) {
     private val alertPrefs by lazy {
         context.getSharedPreferences("cadence_fired_alerts", Context.MODE_PRIVATE)
     }
+
+    private val playbackLock = Any()
+    private var activeMediaPlayer: MediaPlayer? = null
+    private var activeRingtone: Ringtone? = null
+    private var activeTrack: AudioTrack? = null
+    private var playbackContinuation: CancellableContinuation<Unit>? = null
+
+    private val _isPlayingAudio = MutableStateFlow(false)
+    val isPlayingAudio: StateFlow<Boolean> = _isPlayingAudio.asStateFlow()
 
     @Volatile
     private var pendingSpeech: Triple<String, VoiceLanguage, String?>? = null
@@ -115,10 +138,6 @@ class AlertEngine(private val context: Context) {
         initTts()
     }
 
-    /**
-     * Thread-safe deduplication shared between foreground ViewModels and background AlarmReceiver
-     * so the same block/reminder minute never fires twice.
-     */
     fun markAlertFiredIfNew(key: String): Boolean {
         synchronized(this) {
             val now = System.currentTimeMillis()
@@ -136,6 +155,46 @@ class AlertEngine(private val context: Context) {
             editor.putLong(key, now)
             editor.apply()
             return true
+        }
+    }
+
+    fun stopActivePlayback() {
+        synchronized(playbackLock) {
+            try {
+                activeMediaPlayer?.let { mp ->
+                    if (mp.isPlaying) mp.stop()
+                    mp.release()
+                }
+            } catch (_: Exception) {
+            }
+            activeMediaPlayer = null
+
+            try {
+                activeRingtone?.stop()
+            } catch (_: Exception) {
+            }
+            activeRingtone = null
+
+            try {
+                activeTrack?.let { tr ->
+                    tr.stop()
+                    tr.release()
+                }
+            } catch (_: Exception) {
+            }
+            activeTrack = null
+
+            try {
+                tts?.stop()
+            } catch (_: Exception) {
+            }
+
+            _isPlayingAudio.value = false
+            val cont = playbackContinuation
+            playbackContinuation = null
+            if (cont != null && cont.isActive) {
+                cont.resume(Unit)
+            }
         }
     }
 
@@ -199,10 +258,20 @@ class AlertEngine(private val context: Context) {
         if (uriString.isBlank()) return "Default System Ringtone"
         return try {
             val uri = Uri.parse(uriString)
+            // First check SAF / OpenDocument display name (for audio files picked from storage)
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        val name = cursor.getString(idx)
+                        if (!name.isNullOrBlank()) return name
+                    }
+                }
+            }
             val ringtone = RingtoneManager.getRingtone(context, uri)
-            ringtone?.getTitle(context)?.takeIf { it.isNotBlank() } ?: "Selected System Ringtone"
+            ringtone?.getTitle(context)?.takeIf { it.isNotBlank() } ?: "Selected Audio Tone"
         } catch (_: Exception) {
-            "Selected System Ringtone"
+            "Selected Audio Tone"
         }
     }
 
@@ -294,8 +363,8 @@ class AlertEngine(private val context: Context) {
     }
 
     /**
-     * Fires vibration & optional camera flash blink, plays either the chosen System Ringtone
-     * or built-in Chime BEFORE posting notification & speaking human-like voice alert.
+     * Fires vibration & optional camera flash blink, posts high-priority lock-screen notification,
+     * and plays EITHER Tone (full custom audio file / ringtone / chime) OR TTS Voice — NEVER BOTH.
      */
     fun triggerBlockAlert(
         title: String,
@@ -348,13 +417,14 @@ class AlertEngine(private val context: Context) {
         customBody: String? = null,
         customSpoken: String? = null,
         customNotifTitle: String? = null,
-        notificationId: Int = title.hashCode()
+        notificationId: Int = title.hashCode(),
+        postNotif: Boolean = true
     ) {
         val message = customSpoken ?: buildAnnouncementText(title, isPreAlarm, preAlarmMinutes, voiceLanguage)
         val notifTitle = customNotifTitle ?: if (isPreAlarm) "Upcoming in ${preAlarmMinutes}m" else "Time to Start"
         val notifBody = customBody ?: "$title — $message"
 
-        if (notification) {
+        if (notification && postNotif) {
             postNotification(notifTitle, notifBody, notificationId, isAlarm = true)
         }
         if (vibrate) {
@@ -363,23 +433,18 @@ class AlertEngine(private val context: Context) {
         if (flashEnabled) {
             scope.launch { triggerFlashBlink(blinks = if (isPreAlarm) 2 else 3) }
         }
-        if (sound) {
+
+        // STRICT MUTUAL EXCLUSIVITY:
+        // If voice mode is selected -> ONLY speak TTS (never tone/ringtone).
+        // Else if sound mode is enabled -> ONLY play selected full tone/file or chime (never TTS).
+        if (voice) {
+            speakAndAwait(message, voiceLanguage, preferredVoiceName)
+        } else if (sound) {
             if (systemRingtoneEnabled) {
                 playSystemRingtoneSync(systemRingtoneUri)
             } else {
                 playToneSync(tone = alertTone, isPreAlarm = isPreAlarm)
             }
-            delay(180L)
-        }
-        if (voice) {
-            speak(message, voiceLanguage, preferredVoiceName)
-            // Give cold-started TTS engine a brief window to speak before WakeLock releases
-            var waited = 0L
-            while (!isTtsReady && waited < 1500L) {
-                delay(150L)
-                waited += 150L
-            }
-            delay(2200L)
         }
     }
 
@@ -389,7 +454,7 @@ class AlertEngine(private val context: Context) {
         alertTone: AlertTone,
         preferredVoiceName: String? = null,
         chimeEnabled: Boolean = true,
-        voiceEnabled: Boolean = true,
+        voiceEnabled: Boolean = false,
         systemRingtoneEnabled: Boolean = false,
         systemRingtoneUri: String = "",
         flashEnabled: Boolean = false
@@ -399,13 +464,6 @@ class AlertEngine(private val context: Context) {
             if (flashEnabled) {
                 launch { triggerFlashBlink(blinks = 2) }
             }
-            if (systemRingtoneEnabled) {
-                playSystemRingtoneSync(systemRingtoneUri)
-                delay(180L)
-            } else if (chimeEnabled) {
-                playToneSync(tone = alertTone, isPreAlarm = false)
-                delay(180L)
-            }
             if (voiceEnabled) {
                 val spoken = if (voiceLanguage == VoiceLanguage.HI_IN) {
                     "शाबाश! आपका सत्र पूरा हो गया है: $title।"
@@ -413,6 +471,10 @@ class AlertEngine(private val context: Context) {
                     "Nice work! You completed your focus session for $title."
                 }
                 speak(spoken, voiceLanguage, preferredVoiceName)
+            } else if (systemRingtoneEnabled) {
+                playSystemRingtoneSync(systemRingtoneUri)
+            } else if (chimeEnabled) {
+                playToneSync(tone = alertTone, isPreAlarm = false)
             }
         }
     }
@@ -422,7 +484,7 @@ class AlertEngine(private val context: Context) {
         alertTone: AlertTone,
         preferredVoiceName: String? = null,
         chimeEnabled: Boolean = true,
-        voiceEnabled: Boolean = true,
+        voiceEnabled: Boolean = false,
         systemRingtoneEnabled: Boolean = false,
         systemRingtoneUri: String = "",
         flashEnabled: Boolean = false
@@ -432,21 +494,19 @@ class AlertEngine(private val context: Context) {
             if (flashEnabled) {
                 launch { triggerFlashBlink(blinks = 3) }
             }
-            if (systemRingtoneEnabled) {
-                playSystemRingtoneSync(systemRingtoneUri)
-                delay(180L)
-            } else if (chimeEnabled) {
-                playToneSync(tone = alertTone, isPreAlarm = false)
-                delay(180L)
-            }
             val sampleText = if (voiceLanguage == VoiceLanguage.HI_IN) {
                 "नमस्ते! 5 मिनट में आपका अगला काम शुरू होगा: गहरा अध्ययन। अलर्ट और आवाज़ बिल्कुल तैयार हैं।"
             } else {
                 "Hey there, just a quick heads up. In 5 minutes, you have Deep Study. Your alerts are ready."
             }
             postNotification("Cadence Alert Ready", sampleText, 99101)
+            // Enforce mutual exclusivity during test as well: EITHER Tone/File OR Voice TTS
             if (voiceEnabled) {
                 speak(sampleText, voiceLanguage, preferredVoiceName)
+            } else if (systemRingtoneEnabled) {
+                playSystemRingtoneSync(systemRingtoneUri)
+            } else if (chimeEnabled) {
+                playToneSync(tone = alertTone, isPreAlarm = false)
             }
         }
     }
@@ -457,28 +517,133 @@ class AlertEngine(private val context: Context) {
         }
     }
 
-    private suspend fun playSystemRingtoneSync(uriString: String) {
-        try {
-            val uri = if (uriString.isNotBlank()) {
+    /**
+     * Plays the FULL selected audio file or system ringtone completely from start to finish
+     * without truncating after a few seconds. Supports user stop via stopActivePlayback().
+     */
+    suspend fun playSystemRingtoneSync(uriString: String) {
+        stopActivePlayback()
+        val uri = try {
+            if (uriString.isNotBlank()) {
                 Uri.parse(uriString)
             } else {
                 RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                     ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             }
+        } catch (_: Exception) {
+            null
+        } ?: return
+
+        val playedViaMediaPlayer = tryPlayFullAudioWithMediaPlayer(uri)
+        if (!playedViaMediaPlayer) {
+            playFallbackRingtoneUntilFinished(uri)
+        }
+    }
+
+    private suspend fun tryPlayFullAudioWithMediaPlayer(uri: Uri): Boolean {
+        return try {
+            suspendCancellableCoroutine { continuation ->
+                val player = MediaPlayer()
+                var settled = false
+                fun finishOnce() {
+                    if (settled) return
+                    settled = true
+                    synchronized(playbackLock) {
+                        if (activeMediaPlayer === player) {
+                            activeMediaPlayer = null
+                        }
+                        if (playbackContinuation === continuation) {
+                            playbackContinuation = null
+                        }
+                        _isPlayingAudio.value = false
+                    }
+                    try {
+                        player.release()
+                    } catch (_: Exception) {
+                    }
+                    if (continuation.isActive) {
+                        continuation.resume(Unit)
+                    }
+                }
+
+                synchronized(playbackLock) {
+                    activeMediaPlayer = player
+                    playbackContinuation = continuation
+                    _isPlayingAudio.value = true
+                }
+
+                player.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                player.setDataSource(context, uri)
+                player.isLooping = false
+                player.setOnCompletionListener { finishOnce() }
+                player.setOnErrorListener { _, _, _ ->
+                    finishOnce()
+                    true
+                }
+                player.prepare()
+                player.start()
+
+                continuation.invokeOnCancellation {
+                    try {
+                        if (player.isPlaying) player.stop()
+                    } catch (_: Exception) {
+                    }
+                    finishOnce()
+                }
+            }
+            true
+        } catch (_: Exception) {
+            synchronized(playbackLock) {
+                activeMediaPlayer = null
+                playbackContinuation = null
+                _isPlayingAudio.value = false
+            }
+            false
+        }
+    }
+
+    private suspend fun playFallbackRingtoneUntilFinished(uri: Uri) {
+        try {
             val ringtone = RingtoneManager.getRingtone(context, uri) ?: return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 ringtone.audioAttributes = AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ALARM)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build()
+                ringtone.isLooping = false
+            }
+            synchronized(playbackLock) {
+                activeRingtone = ringtone
+                _isPlayingAudio.value = true
             }
             ringtone.play()
-            delay(2400L)
-            if (ringtone.isPlaying) {
-                ringtone.stop()
+            // Wait for the entire ringtone file to finish playing naturally (max 5 min safeguard)
+            val maxWaitMs = 300_000L
+            var elapsed = 0L
+            while (elapsed < maxWaitMs) {
+                delay(250L)
+                elapsed += 250L
+                val stillPlaying = synchronized(playbackLock) {
+                    activeRingtone === ringtone && ringtone.isPlaying
+                }
+                if (!stillPlaying) break
             }
         } catch (_: Exception) {
-            // Fallback silently if device has no ringtone audio output
+            // Audio output unavailable
+        } finally {
+            synchronized(playbackLock) {
+                try {
+                    activeRingtone?.stop()
+                } catch (_: Exception) {
+                }
+                activeRingtone = null
+                _isPlayingAudio.value = false
+            }
         }
     }
 
@@ -523,6 +688,7 @@ class AlertEngine(private val context: Context) {
     }
 
     fun speak(text: String, language: VoiceLanguage, preferredVoiceName: String? = null) {
+        stopActivePlayback()
         val engine = tts ?: return
         if (!isTtsReady) {
             pendingSpeech = Triple(text, language, preferredVoiceName)
@@ -544,7 +710,62 @@ class AlertEngine(private val context: Context) {
         }
     }
 
+    private suspend fun speakAndAwait(text: String, language: VoiceLanguage, preferredVoiceName: String? = null) {
+        var waited = 0L
+        while (!isTtsReady && waited < 2000L) {
+            delay(120L)
+            waited += 120L
+        }
+        val engine = tts ?: return
+        if (!isTtsReady) {
+            pendingSpeech = Triple(text, language, preferredVoiceName)
+            delay(1500L)
+            return
+        }
+        try {
+            suspendCancellableCoroutine { continuation ->
+                val utteranceId = "cadence_utter_${System.currentTimeMillis()}"
+                var settled = false
+                fun done() {
+                    if (settled) return
+                    settled = true
+                    if (continuation.isActive) continuation.resume(Unit)
+                }
+                engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(id: String?) = Unit
+                    override fun onDone(id: String?) {
+                        if (id == utteranceId) done()
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(id: String?) {
+                        if (id == utteranceId) done()
+                    }
+                })
+                selectBestHumanVoice(engine, language, preferredVoiceName)
+                engine.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                engine.setPitch(1.02f)
+                engine.setSpeechRate(0.92f)
+                val res = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+                if (res != TextToSpeech.SUCCESS) {
+                    done()
+                }
+                scope.launch {
+                    delay(8000L)
+                    done()
+                }
+            }
+        } catch (_: Exception) {
+            // ignore TTS failure
+        }
+    }
+
     private suspend fun playToneSync(tone: AlertTone, isPreAlarm: Boolean) {
+        stopActivePlayback()
         try {
             val (notesHz, noteSpacingSec, decayRate) = when (tone) {
                 AlertTone.MARIMBA_CHIME -> Triple(
@@ -621,20 +842,30 @@ class AlertEngine(private val context: Context) {
                 .setTransferMode(AudioTrack.MODE_STATIC)
                 .build()
 
+            synchronized(playbackLock) {
+                activeTrack = track
+                _isPlayingAudio.value = true
+            }
             track.write(buffer, 0, buffer.size)
             track.play()
-            val chimeWaitMs = ((notesHz.size * noteSpacingSec + 0.22) * 1000).toLong()
+            val chimeWaitMs = ((notesHz.size * noteSpacingSec + 0.55) * 1000).toLong()
             delay(chimeWaitMs)
-            scope.launch {
-                delay(350L)
+            synchronized(playbackLock) {
                 try {
-                    track.stop()
-                    track.release()
+                    if (activeTrack === track) {
+                        track.stop()
+                        track.release()
+                        activeTrack = null
+                    }
                 } catch (_: Exception) {
                 }
+                _isPlayingAudio.value = false
             }
         } catch (_: Exception) {
-            // Audio output unavailable
+            synchronized(playbackLock) {
+                activeTrack = null
+                _isPlayingAudio.value = false
+            }
         }
     }
 
@@ -663,42 +894,65 @@ class AlertEngine(private val context: Context) {
         }
     }
 
+    fun buildAlarmNotification(
+        title: String,
+        body: String,
+        notificationId: Int,
+        isAlarm: Boolean = true,
+        includeStopAction: Boolean = false
+    ): Notification {
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPendingIntent = PendingIntent.getActivity(
+            context,
+            notificationId,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setDefaults(NotificationCompat.DEFAULT_LIGHTS)
+            .setContentIntent(openPendingIntent)
+            .setAutoCancel(true)
+
+        if (isAlarm) {
+            builder.setFullScreenIntent(openPendingIntent, true)
+        }
+
+        if (includeStopAction) {
+            val stopIntent = AlarmAudioService.createStopIntent(context)
+            val stopPendingIntent = PendingIntent.getService(
+                context,
+                notificationId + 777,
+                stopIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, "Stop Tone", stopPendingIntent)
+        }
+
+        return builder.build()
+    }
+
     fun postNotification(title: String, body: String, notificationId: Int, isAlarm: Boolean = true) {
         if (!hasNotificationPermission()) return
         try {
-            val openIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
-            val openPendingIntent = PendingIntent.getActivity(
-                context,
-                notificationId,
-                openIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_launcher_foreground)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-                .setPriority(NotificationCompat.PRIORITY_MAX)
-                .setCategory(NotificationCompat.CATEGORY_ALARM)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setDefaults(NotificationCompat.DEFAULT_LIGHTS)
-                .setContentIntent(openPendingIntent)
-                .setAutoCancel(true)
-
-            if (isAlarm) {
-                builder.setFullScreenIntent(openPendingIntent, true)
-            }
-
-            NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+            val notif = buildAlarmNotification(title, body, notificationId, isAlarm = isAlarm, includeStopAction = false)
+            NotificationManagerCompat.from(context).notify(notificationId, notif)
         } catch (_: SecurityException) {
             // Permission denied
         }
     }
 
     fun shutdown() {
+        stopActivePlayback()
         try {
             tts?.stop()
             tts?.shutdown()

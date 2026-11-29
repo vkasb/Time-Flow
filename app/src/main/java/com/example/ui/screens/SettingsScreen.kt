@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Code
@@ -45,8 +46,10 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
@@ -89,6 +92,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.alarm.RoutineAlarmScheduler
+import com.example.data.AlertAudioMode
 import com.example.ui.theme.ThemeMode
 import com.example.util.AlertTone
 import com.example.util.VoiceLanguage
@@ -100,6 +104,7 @@ import com.example.viewmodel.CadenceUiState
 fun SettingsScreen(
     uiState: CadenceUiState,
     hasNotificationPermission: Boolean,
+    isPlayingAudio: Boolean,
     availableVoices: List<VoiceProfileOption>,
     onBack: () -> Unit,
     onOpenAlertCalendar: () -> Unit,
@@ -109,6 +114,7 @@ fun SettingsScreen(
     onSetUse24HourFormat: (Boolean) -> Unit,
     onSetVoiceLanguage: (VoiceLanguage) -> Unit,
     onSetAlertTone: (AlertTone) -> Unit,
+    onSetAudioMode: (AlertAudioMode) -> Unit,
     onSetGlobalPreAlarmMinutes: (Int) -> Unit,
     onSetEnforceGlobalPreAlarm: (Boolean) -> Unit,
     onSetPreAlarmEnabled: (Boolean) -> Unit,
@@ -116,6 +122,7 @@ fun SettingsScreen(
     onSetVoiceAlertEnabled: (Boolean) -> Unit,
     onSetSystemRingtoneEnabled: (Boolean) -> Unit,
     onSetSystemRingtoneUri: (String) -> Unit,
+    onStopAudioPlayback: () -> Unit,
     onSetFlashAlertEnabled: (Boolean) -> Unit,
     onSetPreferredVoiceName: (String) -> Unit,
     onTestVoiceAndSound: () -> Unit,
@@ -139,6 +146,21 @@ fun SettingsScreen(
     ) {
         exactAlarmAllowed = RoutineAlarmScheduler.canScheduleExactAlarms(context)
         RoutineAlarmScheduler.rescheduleAllAsync(context)
+    }
+
+    val audioFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+            }
+            onSetSystemRingtoneUri(uri.toString())
+        }
     }
 
     val ringtonePickerLauncher = rememberLauncherForActivityResult(
@@ -259,24 +281,41 @@ fun SettingsScreen(
                     expanded = expandNotifications,
                     onToggle = { expandNotifications = !expandNotifications }
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(text = "Chime / Alert Sound", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                text = "Turn built-in alert chimes ON or OFF",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = uiState.preferences.chimeEnabled,
-                            onCheckedChange = onSetChimeEnabled,
-                            modifier = Modifier.testTag("chime_enabled_switch")
+                    // Mutually Exclusive Alert Output Selector: Either Tone/File OR Voice (TTS)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Alert Sound Mode (Only 1 Active)",
+                            style = MaterialTheme.typography.titleSmall
                         )
+                        Text(
+                            text = "Either selected Tone / Audio File rings OR Voice (TTS) speaks — never both together",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            SegmentedButton(
+                                selected = uiState.preferences.audioMode == AlertAudioMode.TONE_ONLY,
+                                onClick = { onSetAudioMode(AlertAudioMode.TONE_ONLY) },
+                                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                                icon = {
+                                    Icon(Icons.Default.MusicNote, contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                modifier = Modifier.testTag("mode_tone_only")
+                            ) {
+                                Text("Tone / File", maxLines = 1)
+                            }
+                            SegmentedButton(
+                                selected = uiState.preferences.audioMode == AlertAudioMode.VOICE_ONLY,
+                                onClick = { onSetAudioMode(AlertAudioMode.VOICE_ONLY) },
+                                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                                icon = {
+                                    Icon(Icons.Default.RecordVoiceOver, contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                modifier = Modifier.testTag("mode_voice_only")
+                            ) {
+                                Text("Voice (TTS)", maxLines = 1)
+                            }
+                        }
                     }
 
                     Row(
@@ -287,7 +326,7 @@ fun SettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(text = "Pre-Alarm Lead Time", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = "Alert before each scheduled block starts",
+                                text = "Also rings before each scheduled block starts",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -296,26 +335,6 @@ fun SettingsScreen(
                             checked = uiState.preferences.preAlarmEnabled,
                             onCheckedChange = onSetPreAlarmEnabled,
                             modifier = Modifier.testTag("pre_alarm_enabled_switch")
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(text = "Voice Alert (TTS)", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                text = "Speak reminders aloud in Hindi or English",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = uiState.preferences.voiceAlertEnabled,
-                            onCheckedChange = onSetVoiceAlertEnabled,
-                            modifier = Modifier.testTag("voice_alert_enabled_switch")
                         )
                     }
 
@@ -353,98 +372,172 @@ fun SettingsScreen(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(text = "Use System Ringtone", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                text = uiState.preferences.systemRingtoneTitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
+                    if (uiState.preferences.audioMode == AlertAudioMode.TONE_ONLY) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(text = "Custom Audio File / Ringtone (Full Length)", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = if (uiState.preferences.systemRingtoneEnabled) {
+                                        "Active: ${uiState.preferences.systemRingtoneTitle}"
+                                    } else {
+                                        "Inactive — using built-in chime below"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Switch(
+                                checked = uiState.preferences.systemRingtoneEnabled,
+                                onCheckedChange = onSetSystemRingtoneEnabled,
+                                modifier = Modifier.testTag("system_ringtone_enabled_switch")
                             )
                         }
-                        Switch(
-                            checked = uiState.preferences.systemRingtoneEnabled,
-                            onCheckedChange = onSetSystemRingtoneEnabled,
-                            modifier = Modifier.testTag("system_ringtone_enabled_switch")
-                        )
-                    }
 
-                    OutlinedButton(
-                        onClick = {
-                            val existingUri = uiState.preferences.systemRingtoneUri.takeIf { it.isNotBlank() }?.let {
-                                Uri.parse(it)
-                            } ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                            val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                                putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALL)
-                                putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Select Alert Ringtone")
-                                putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
-                                putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                                putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { audioFileLauncher.launch(arrayOf("audio/*")) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(46.dp)
+                                    .testTag("pick_audio_file_button")
+                            ) {
+                                Icon(Icons.Default.AudioFile, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Audio File", maxLines = 1)
                             }
-                            ringtonePickerLauncher.launch(intent)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(46.dp)
-                            .testTag("pick_system_ringtone_button")
-                    ) {
-                        Icon(Icons.Default.MusicNote, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Choose System Ringtone")
-                    }
+                            OutlinedButton(
+                                onClick = {
+                                    val existingUri = uiState.preferences.systemRingtoneUri.takeIf { it.isNotBlank() }?.let {
+                                        Uri.parse(it)
+                                    } ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                                    val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                                        putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALL)
+                                        putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Select Alert Ringtone")
+                                        putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
+                                        putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                                        putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
+                                    }
+                                    ringtonePickerLauncher.launch(intent)
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(46.dp)
+                                    .testTag("pick_system_ringtone_button")
+                            ) {
+                                Icon(Icons.Default.MusicNote, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Ringtone", maxLines = 1)
+                            }
+                        }
 
-                    Text(
-                        text = "Built-in Chime Tone",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AlertTone.entries.forEach { tone ->
-                            val isSelected = uiState.preferences.selectedTone == tone
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        if (isPlayingAudio) {
+                            FilledTonalButton(
+                                onClick = onStopAudioPlayback,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .border(
-                                        width = if (isSelected) 1.5.dp else 0.dp,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                        shape = RoundedCornerShape(12.dp)
-                                    )
-                                    .clickable { onSetAlertTone(tone) }
-                                    .testTag("alert_tone_${tone.id}")
+                                    .height(42.dp)
+                                    .testTag("stop_audio_playback_button")
                             ) {
-                                Row(
+                                Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Stop Playing Tone")
+                            }
+                        }
+
+                        Text(
+                            text = "Or Select Built-in Chime Tone",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AlertTone.entries.forEach { tone ->
+                                val isSelected = !uiState.preferences.systemRingtoneEnabled &&
+                                    uiState.preferences.selectedTone == tone
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .border(
+                                            width = if (isSelected) 1.5.dp else 0.dp,
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .clickable { onSetAlertTone(tone) }
+                                        .testTag("alert_tone_${tone.id}")
                                 ) {
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(text = tone.emoji, fontSize = 18.sp)
-                                        Column {
-                                            Text(text = tone.displayName, style = MaterialTheme.typography.titleSmall)
-                                            Text(
-                                                text = tone.subtitle,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(text = tone.emoji, fontSize = 18.sp)
+                                            Column {
+                                                Text(text = tone.displayName, style = MaterialTheme.typography.titleSmall)
+                                                Text(
+                                                    text = tone.subtitle,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                         }
+                                        Icon(
+                                            imageVector = if (isSelected) Icons.Default.MusicNote else Icons.Default.PlayArrow,
+                                            contentDescription = "Preview ${tone.displayName}",
+                                            tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
-                                    Icon(
-                                        imageVector = if (isSelected) Icons.Default.MusicNote else Icons.Default.PlayArrow,
-                                        contentDescription = "Preview ${tone.displayName}",
-                                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            }
+                        }
+                    } else {
+                        Text(text = "Voice Language (TTS)", style = MaterialTheme.typography.labelLarge)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            VoiceLanguage.entries.forEach { lang ->
+                                FilterChip(
+                                    selected = uiState.preferences.voiceLanguage == lang,
+                                    onClick = { onSetVoiceLanguage(lang) },
+                                    label = { Text(lang.displayName) },
+                                    modifier = Modifier.testTag("voice_lang_${lang.code}")
+                                )
+                            }
+                        }
+
+                        if (availableVoices.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FilterChip(
+                                    selected = uiState.preferences.preferredVoiceName.isBlank(),
+                                    onClick = { onSetPreferredVoiceName("") },
+                                    label = { Text("Auto Voice") }
+                                )
+                                availableVoices.forEachIndexed { idx, profile ->
+                                    FilterChip(
+                                        selected = uiState.preferences.preferredVoiceName == profile.name,
+                                        onClick = { onSetPreferredVoiceName(profile.name) },
+                                        label = { Text("Voice ${idx + 1} · ${profile.label}") }
                                     )
                                 }
                             }
@@ -461,7 +554,7 @@ fun SettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(text = "Always Ring Before Every Block", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = "Consistent lead time across all blocks",
+                                text = "Consistent pre-time lead alert across all blocks",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -484,41 +577,6 @@ fun SettingsScreen(
                                 label = { Text(if (mins == 0) "At start" else "${mins}m before") },
                                 modifier = Modifier.testTag("global_pre_alarm_$mins")
                             )
-                        }
-                    }
-
-                    Text(text = "Voice Language (TTS)", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        VoiceLanguage.entries.forEach { lang ->
-                            FilterChip(
-                                selected = uiState.preferences.voiceLanguage == lang,
-                                onClick = { onSetVoiceLanguage(lang) },
-                                label = { Text(lang.displayName) },
-                                modifier = Modifier.testTag("voice_lang_${lang.code}")
-                            )
-                        }
-                    }
-
-                    if (availableVoices.isNotEmpty()) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            FilterChip(
-                                selected = uiState.preferences.preferredVoiceName.isBlank(),
-                                onClick = { onSetPreferredVoiceName("") },
-                                label = { Text("Auto Voice") }
-                            )
-                            availableVoices.forEachIndexed { idx, profile ->
-                                FilterChip(
-                                    selected = uiState.preferences.preferredVoiceName == profile.name,
-                                    onClick = { onSetPreferredVoiceName(profile.name) },
-                                    label = { Text("Voice ${idx + 1} · ${profile.label}") }
-                                )
-                            }
                         }
                     }
 
@@ -569,16 +627,29 @@ fun SettingsScreen(
                         }
                     }
 
-                    Button(
-                        onClick = onTestVoiceAndSound,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("test_voice_sound_button")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.test_voice_sound))
+                        Button(
+                            onClick = onTestVoiceAndSound,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("test_voice_sound_button")
+                        ) {
+                            Icon(Icons.Default.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.test_voice_sound))
+                        }
+                        if (isPlayingAudio) {
+                            FilledTonalButton(
+                                onClick = onStopAudioPlayback,
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Icon(Icons.Default.Stop, contentDescription = "Stop")
+                            }
+                        }
                     }
                 }
             }

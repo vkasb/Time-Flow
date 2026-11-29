@@ -201,14 +201,15 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                             } else {
                                 "Payment reminder: ${reminder.title}${if (reminder.amount > 0.01) ", amount ${CurrencyUtils.formatRupees(reminder.amount)}" else ""}."
                             }
+                            val useVoiceOnly = prefs.voiceAlertEnabled
                             alertEngine.triggerBlockAlert(
                                 title = reminder.title,
                                 isPreAlarm = false,
                                 preAlarmMinutes = 0,
-                                sound = prefs.chimeEnabled || prefs.systemRingtoneEnabled,
+                                sound = !useVoiceOnly && (prefs.chimeEnabled || prefs.systemRingtoneEnabled),
                                 vibrate = true,
                                 notification = true,
-                                voice = reminder.alertVoice && prefs.voiceAlertEnabled,
+                                voice = useVoiceOnly && reminder.alertVoice,
                                 voiceLanguage = prefs.voiceLanguage,
                                 alertTone = prefs.selectedTone,
                                 preferredVoiceName = prefs.preferredVoiceName,

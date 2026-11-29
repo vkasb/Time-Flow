@@ -925,8 +925,28 @@ fun TemplateBlockEditorScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("Sound / Ringtone", style = MaterialTheme.typography.bodySmall)
-                                    Switch(checked = alertSound, onCheckedChange = { alertSound = it })
+                                    Text("Sound / Tone File", style = MaterialTheme.typography.bodySmall)
+                                    Switch(
+                                        checked = alertSound && !alertVoice,
+                                        onCheckedChange = { enabled ->
+                                            alertSound = enabled
+                                            if (enabled) alertVoice = false
+                                        }
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Voice Announcement (TTS)", style = MaterialTheme.typography.bodySmall)
+                                    Switch(
+                                        checked = alertVoice,
+                                        onCheckedChange = { enabled ->
+                                            alertVoice = enabled
+                                            if (enabled) alertSound = false
+                                        }
+                                    )
                                 }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -935,14 +955,6 @@ fun TemplateBlockEditorScreen(
                                 ) {
                                     Text("Vibrate", style = MaterialTheme.typography.bodySmall)
                                     Switch(checked = alertVibrate, onCheckedChange = { alertVibrate = it })
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Voice Announcement (TTS)", style = MaterialTheme.typography.bodySmall)
-                                    Switch(checked = alertVoice, onCheckedChange = { alertVoice = it })
                                 }
                             }
                         }

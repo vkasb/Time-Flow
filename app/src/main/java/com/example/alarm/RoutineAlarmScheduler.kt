@@ -1,6 +1,7 @@
 package com.example.alarm
 
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -60,6 +61,16 @@ object RoutineAlarmScheduler {
             am.canScheduleExactAlarms()
         } catch (_: Exception) {
             false
+        }
+    }
+
+    fun canUseFullScreenIntent(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return true
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return true
+        return try {
+            nm.canUseFullScreenIntent()
+        } catch (_: Exception) {
+            true
         }
     }
 

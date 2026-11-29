@@ -3,6 +3,7 @@ package com.example.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AlertAudioMode
 import com.example.data.AnalyticsSnapshot
 import com.example.data.BlockCompletionEntity
 import com.example.data.BlockStatus
@@ -284,7 +285,12 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
                 block.preAlarmMinutes
             }
 
-            // Pre-alarm check (rings selected tone/ringtone BEFORE notification & voice)
+            // Pre-alarm check (rings selected full tone OR speaks TTS — never both)
+            val useVoiceOnly = prefs.voiceAlertEnabled
+            val blockAudioAllowed = block.alertSound || block.alertVoice
+            val effectiveVoice = useVoiceOnly && blockAudioAllowed
+            val effectiveSound = !useVoiceOnly && blockAudioAllowed && (prefs.chimeEnabled || prefs.systemRingtoneEnabled)
+
             if (effectivePreAlarm > 0) {
                 val preMinute = block.startMinutes - effectivePreAlarm
                 if (preMinute >= 0 && nowMins == preMinute) {
@@ -297,10 +303,10 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
                             title = block.title,
                             isPreAlarm = true,
                             preAlarmMinutes = effectivePreAlarm,
-                            sound = block.alertSound && (prefs.chimeEnabled || prefs.systemRingtoneEnabled),
+                            sound = effectiveSound,
                             vibrate = block.alertVibrate,
                             notification = block.alertNotification,
-                            voice = block.alertVoice && prefs.voiceAlertEnabled,
+                            voice = effectiveVoice,
                             voiceLanguage = voiceLang,
                             alertTone = tone,
                             preferredVoiceName = voiceName,
@@ -330,10 +336,10 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
                         title = block.title,
                         isPreAlarm = false,
                         preAlarmMinutes = 0,
-                        sound = block.alertSound && (prefs.chimeEnabled || prefs.systemRingtoneEnabled),
+                        sound = effectiveSound,
                         vibrate = block.alertVibrate,
                         notification = block.alertNotification,
-                        voice = block.alertVoice && prefs.voiceAlertEnabled,
+                        voice = effectiveVoice,
                         voiceLanguage = voiceLang,
                         alertTone = tone,
                         preferredVoiceName = voiceName,
@@ -606,7 +612,12 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
                 title = block.title,
                 voiceLanguage = prefs.voiceLanguage,
                 alertTone = prefs.selectedTone,
-                preferredVoiceName = prefs.preferredVoiceName
+                preferredVoiceName = prefs.preferredVoiceName,
+                chimeEnabled = !prefs.voiceAlertEnabled && prefs.chimeEnabled,
+                voiceEnabled = prefs.voiceAlertEnabled,
+                systemRingtoneEnabled = !prefs.voiceAlertEnabled && prefs.systemRingtoneEnabled,
+                systemRingtoneUri = prefs.systemRingtoneUri,
+                flashEnabled = prefs.flashAlertEnabled
             )
             _focusTimer.value = FocusTimerState()
             showMessage("Completed \"${block.title}\"!")
@@ -659,24 +670,40 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun setAudioMode(mode: AlertAudioMode) {
+        viewModelScope.launch {
+            preferencesRepository.setAudioMode(mode)
+            alertEngine.stopActivePlayback()
+            showMessage(
+                if (mode == AlertAudioMode.VOICE_ONLY) {
+                    "Alert mode: Voice (TTS) only — Tone muted"
+                } else {
+                    "Alert mode: Tone / Audio File only — TTS muted"
+                }
+            )
+        }
+    }
+
     fun setChimeEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setChimeEnabled(enabled)
-            showMessage(if (enabled) "Chime sound enabled" else "Chime sound turned off")
+            showMessage(if (enabled) "Tone mode active (TTS muted)" else "Built-in chime turned off")
         }
     }
 
     fun setVoiceAlertEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setVoiceAlertEnabled(enabled)
-            showMessage(if (enabled) "Voice alerts enabled" else "Voice alerts turned off")
+            alertEngine.stopActivePlayback()
+            showMessage(if (enabled) "Voice (TTS) active — Tone muted" else "Tone mode active — Voice muted")
         }
     }
 
     fun setSystemRingtoneEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setSystemRingtoneEnabled(enabled)
-            showMessage(if (enabled) "System ringtone enabled" else "System ringtone turned off")
+            if (!enabled) alertEngine.stopActivePlayback()
+            showMessage(if (enabled) "Custom audio tone active (TTS muted)" else "Using built-in chime tone")
         }
     }
 
@@ -685,8 +712,12 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
             val title = alertEngine.getRingtoneTitle(uriString)
             preferencesRepository.setSystemRingtone(uriString, title)
             alertEngine.previewSystemRingtone(uriString)
-            showMessage("Ringtone set: $title")
+            showMessage("Full tone selected: $title (TTS muted)")
         }
+    }
+
+    fun stopAudioPlayback() {
+        alertEngine.stopActivePlayback()
     }
 
     fun setFlashAlertEnabled(enabled: Boolean) {
@@ -715,20 +746,25 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
 
     fun testVoiceAndSound() {
         val prefs = uiState.value.preferences
+        val useVoiceOnly = prefs.voiceAlertEnabled
         alertEngine.testVoiceAndSound(
             voiceLanguage = prefs.voiceLanguage,
             alertTone = prefs.selectedTone,
             preferredVoiceName = prefs.preferredVoiceName,
-            chimeEnabled = prefs.chimeEnabled,
-            voiceEnabled = prefs.voiceAlertEnabled,
-            systemRingtoneEnabled = prefs.systemRingtoneEnabled,
+            chimeEnabled = !useVoiceOnly && prefs.chimeEnabled,
+            voiceEnabled = useVoiceOnly,
+            systemRingtoneEnabled = !useVoiceOnly && prefs.systemRingtoneEnabled,
             systemRingtoneUri = prefs.systemRingtoneUri,
             flashEnabled = prefs.flashAlertEnabled
         )
-        val preview = alertEngine.buildAnnouncementText("Deep Study", isPreAlarm = true, prefs.globalPreAlarmMinutes.coerceAtLeast(5), prefs.voiceLanguage)
+        val preview = if (useVoiceOnly) {
+            alertEngine.buildAnnouncementText("Deep Study", isPreAlarm = true, prefs.globalPreAlarmMinutes.coerceAtLeast(5), prefs.voiceLanguage)
+        } else {
+            "Playing full selected tone (${if (prefs.systemRingtoneEnabled) prefs.systemRingtoneTitle else prefs.selectedTone.displayName})"
+        }
         _activeAlertBanner.value = ActiveAlertBanner(
             id = "test_${System.currentTimeMillis()}",
-            title = "${prefs.selectedTone.emoji} ${if (prefs.systemRingtoneEnabled) prefs.systemRingtoneTitle else prefs.selectedTone.displayName}",
+            title = if (useVoiceOnly) "🗣️ Voice Alert (TTS)" else "${prefs.selectedTone.emoji} ${if (prefs.systemRingtoneEnabled) prefs.systemRingtoneTitle else prefs.selectedTone.displayName}",
             message = preview,
             emoji = "🔔",
             isPreAlarm = true
@@ -736,6 +772,7 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun dismissAlertBanner() {
+        alertEngine.stopActivePlayback()
         _activeAlertBanner.value = null
     }
 
