@@ -1,9 +1,11 @@
 package com.example.ui
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -37,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AlarmOff
 import androidx.compose.material.icons.filled.AlarmOn
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CheckCircle
@@ -59,8 +62,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -177,6 +182,12 @@ fun CadenceApp(
     var hasNotifPermission by remember { mutableStateOf(viewModel.alertEngine.hasNotificationPermission()) }
     var exactAlarmAllowed by remember { mutableStateOf(RoutineAlarmScheduler.canScheduleExactAlarms(context)) }
     var fullScreenIntentAllowed by remember { mutableStateOf(RoutineAlarmScheduler.canUseFullScreenIntent(context)) }
+    var isBatteryUnrestricted by remember {
+        mutableStateOf(
+            (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)
+                ?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+        )
+    }
     var notifPromptAttempts by remember { mutableIntStateOf(0) }
     var autoPromptedNotif by remember { mutableStateOf(false) }
 
@@ -186,6 +197,8 @@ fun CadenceApp(
         hasNotifPermission = viewModel.alertEngine.hasNotificationPermission()
         exactAlarmAllowed = RoutineAlarmScheduler.canScheduleExactAlarms(context)
         fullScreenIntentAllowed = RoutineAlarmScheduler.canUseFullScreenIntent(context)
+        isBatteryUnrestricted = (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)
+            ?.isIgnoringBatteryOptimizations(context.packageName) ?: true
         RoutineAlarmScheduler.rescheduleAllAsync(context)
     }
 
@@ -285,7 +298,8 @@ fun CadenceApp(
     }
 
     LaunchedEffect(uiState.activeAlertBanner?.id, isPlayingAudio) {
-        if (uiState.activeAlertBanner != null && !isPlayingAudio) {
+        val banner = uiState.activeAlertBanner
+        if (banner != null && (banner.id.startsWith("test_") || banner.id.startsWith("focus_done_")) && !isPlayingAudio) {
             delay(8000L)
             viewModel.dismissAlertBanner()
         }
@@ -332,14 +346,15 @@ fun CadenceApp(
                         settingsPermissionLauncher.launch(intent)
                     }
                 },
+                isBatteryUnrestricted = isBatteryUnrestricted,
                 onOpenBatteryOptimization = {
                     try {
-                        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                        settingsPermissionLauncher.launch(intent)
-                    } catch (_: Exception) {
-                        val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        val appDetails = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                             data = Uri.parse("package:${context.packageName}")
                         }
+                        settingsPermissionLauncher.launch(appDetails)
+                    } catch (_: Exception) {
+                        val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                         settingsPermissionLauncher.launch(fallback)
                     }
                 }
@@ -361,44 +376,56 @@ fun CadenceApp(
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     bottomBar = {
                         if (!useNavigationRail && !showSettings) {
-                            NavigationBar(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                tonalElevation = 2.dp
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                tonalElevation = 3.dp,
+                                shadowElevation = 8.dp
                             ) {
-                                CadenceDestination.entries.forEach { dest ->
-                                    val selected = currentTab == dest
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = {
-                                            currentTab = dest
-                                            if (dest != CadenceDestination.TEMPLATES) {
-                                                editingTemplateBlockIndex = null
-                                            }
-                                        },
-                                        icon = {
-                                            Icon(
-                                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                                contentDescription = stringResource(dest.labelRes)
-                                            )
-                                        },
-                                        label = {
-                                            Text(
-                                                text = stringResource(dest.labelRes),
-                                                fontSize = 11.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                            )
-                                        },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                        ),
-                                        modifier = Modifier.testTag("nav_${dest.route}")
+                                Column {
+                                    HorizontalDivider(
+                                        thickness = 0.75.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
                                     )
+                                    NavigationBar(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                        tonalElevation = 0.dp
+                                    ) {
+                                        CadenceDestination.entries.forEach { dest ->
+                                            val selected = currentTab == dest
+                                            NavigationBarItem(
+                                                selected = selected,
+                                                onClick = {
+                                                    currentTab = dest
+                                                    if (dest != CadenceDestination.TEMPLATES) {
+                                                        editingTemplateBlockIndex = null
+                                                    }
+                                                },
+                                                icon = {
+                                                    Icon(
+                                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                        contentDescription = stringResource(dest.labelRes)
+                                                    )
+                                                },
+                                                label = {
+                                                    Text(
+                                                        text = stringResource(dest.labelRes),
+                                                        fontSize = 11.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                                    )
+                                                },
+                                                colors = NavigationBarItemDefaults.colors(
+                                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                                ),
+                                                modifier = Modifier.testTag("nav_${dest.route}")
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -518,7 +545,7 @@ fun CadenceApp(
                     ) {
                         if (useNavigationRail && !showSettings) {
                             NavigationRail(
-                                containerColor = MaterialTheme.colorScheme.surface,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                                 modifier = Modifier.fillMaxHeight()
                             ) {
                                 Spacer(modifier = Modifier.size(16.dp))
@@ -545,12 +572,17 @@ fun CadenceApp(
                             }
                         }
 
-                        Box(
+                        Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxHeight(),
-                            contentAlignment = Alignment.TopCenter
+                                .fillMaxHeight()
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                contentAlignment = Alignment.TopCenter
+                            ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxHeight()
@@ -658,11 +690,17 @@ fun CadenceApp(
                                                 showCreateCustomDialog = showCreateTemplateDialog,
                                                 onOpenCreateCustomDialog = { showCreateTemplateDialog = true },
                                                 onDismissCreateCustomDialog = { showCreateTemplateDialog = false },
-                                                onSaveCurrentDay = viewModel::saveCurrentDayAsTemplate,
+                                                onSaveCurrentDay = { name, desc, emoji ->
+                                                    viewModel.saveCurrentDayAsTemplate(name, desc, emoji)
+                                                },
                                                 onCreateTemplate = viewModel::createEmptyTemplate,
                                                 onSaveCustomTemplate = viewModel::saveCustomTemplate,
-                                                onApplyToDate = viewModel::applyTemplateToDate,
-                                                onApplyToWeekdays = viewModel::applyTemplateToWeekdays,
+                                                onApplyToDate = { template, dateKey, replaceExistingOneTime ->
+                                                    viewModel.applyTemplateToDate(template, dateKey, replaceExistingOneTime)
+                                                },
+                                                onApplyToWeekdays = { template, weekdays, startDateKey ->
+                                                    viewModel.applyTemplateToWeekdays(template, weekdays, startDateKey)
+                                                },
                                                 onSyncToSchedule = viewModel::syncTemplateToSchedule,
                                                 onDeleteTemplate = viewModel::deleteTemplate,
                                                 onSwitchToTimeline = { currentTab = CadenceDestination.TIMELINE },
@@ -730,6 +768,7 @@ fun CadenceApp(
                                     }
                                 }
                             }
+                            }
                         }
                     }
                 }
@@ -748,6 +787,7 @@ fun CadenceApp(
                         FloatingAlertBanner(
                             banner = banner,
                             isPlayingAudio = isPlayingAudio,
+                            onReadAndStopAlarm = viewModel::readAndStopActiveAlarm,
                             onStopAudio = viewModel::stopAudioPlayback,
                             onDismiss = viewModel::dismissAlertBanner
                         )
@@ -843,53 +883,99 @@ fun CadenceApp(
 private fun FloatingAlertBanner(
     banner: ActiveAlertBanner,
     isPlayingAudio: Boolean,
+    onReadAndStopAlarm: () -> Unit,
     onStopAudio: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        shadowElevation = 6.dp,
+    val isPreviewOrCompletion = banner.id.startsWith("test_") || banner.id.startsWith("focus_done_")
+    ElevatedCard(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+        ),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 8.dp),
         modifier = Modifier
             .widthIn(max = 560.dp)
             .fillMaxWidth()
             .testTag("active_alert_banner")
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(text = banner.emoji, fontSize = 24.sp)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = banner.title,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = banner.message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-            if (isPlayingAudio) {
-                IconButton(onClick = onStopAudio) {
-                    Icon(
-                        Icons.Default.Stop,
-                        contentDescription = "Stop tone",
-                        tint = MaterialTheme.colorScheme.secondary
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(text = banner.emoji, fontSize = 22.sp)
+                    }
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = banner.title,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = banner.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Medium
                     )
                 }
+                if (isPreviewOrCompletion) {
+                    if (isPlayingAudio) {
+                        Surface(
+                            onClick = onStopAudio,
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.Stop,
+                                    contentDescription = "Stop tone",
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                        }
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = "Dismiss alert banner",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
-            IconButton(onClick = onDismiss) {
-                Icon(
-                    Icons.Default.Close,
-                    contentDescription = "Dismiss alert banner",
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+            if (!isPreviewOrCompletion) {
+                Button(
+                    onClick = onReadAndStopAlarm,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.secondary,
+                        contentColor = MaterialTheme.colorScheme.onSecondary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                        .testTag("banner_read_stop_alarm_button")
+                ) {
+                    Icon(Icons.Default.AlarmOff, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Read & Stop Alarm", fontWeight = FontWeight.Bold)
+                }
             }
         }
     }
@@ -905,6 +991,7 @@ private fun MandatoryPermissionsGate(
     onOpenAppSettings: () -> Unit,
     onRequestExactAlarms: () -> Unit,
     onRequestFullScreenIntent: () -> Unit,
+    isBatteryUnrestricted: Boolean,
     onOpenBatteryOptimization: () -> Unit
 ) {
     Scaffold(
@@ -916,14 +1003,15 @@ private fun MandatoryPermissionsGate(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 20.dp),
+                .padding(horizontal = 20.dp, vertical = 22.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                modifier = Modifier.size(64.dp)
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                tonalElevation = 2.dp,
+                modifier = Modifier.size(68.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -987,27 +1075,36 @@ private fun MandatoryPermissionsGate(
             }
 
             // Helpful background reliability option for Oppo/Realme/Xiaomi/Vivo devices
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+            ElevatedCard(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.elevatedCardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+                ),
+                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            Icons.Default.BatteryChargingFull,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.BatteryChargingFull,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                         Text(
                             text = "Battery Unrestricted (Recommended)",
                             style = MaterialTheme.typography.titleSmall,
@@ -1015,15 +1112,23 @@ private fun MandatoryPermissionsGate(
                         )
                     }
                     Text(
-                        text = "Prevent phone battery saver from pausing alarms when app is closed.",
+                        text = if (isBatteryUnrestricted) {
+                            "Unrestricted battery mode is active for reliable background alarms."
+                        } else {
+                            "Open App Settings → Battery → Unrestricted so the system never stops ringing alarms in the background."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedButton(
                         onClick = onOpenBatteryOptimization,
-                        modifier = Modifier.fillMaxWidth()
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("gate_battery_settings_button")
                     ) {
-                        Text("Allow Background Battery Usage")
+                        Text(if (isBatteryUnrestricted) "Battery Settings (Unrestricted Active)" else "Open Battery Unrestricted Settings")
                     }
                 }
             }
@@ -1043,23 +1148,21 @@ private fun PermissionGateCard(
     onSecondaryClick: (() -> Unit)? = null,
     testTag: String
 ) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (granted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-            else MaterialTheme.colorScheme.surface
+    ElevatedCard(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = if (granted) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLowest
+            }
         ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(
-                width = 1.dp,
-                color = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(16.dp)
-            )
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = if (granted) 0.dp else 2.dp),
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1069,14 +1172,26 @@ private fun PermissionGateCard(
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (granted) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        } else {
+                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)
+                        },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleSmall,
@@ -1084,34 +1199,40 @@ private fun PermissionGateCard(
                     )
                 }
                 if (granted) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
                     ) {
-                        Icon(
-                            Icons.Default.CheckCircle,
-                            contentDescription = "Granted",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "Granted",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.CheckCircle,
+                                contentDescription = "Granted",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Granted",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 } else {
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
                     ) {
                         Text(
                             text = "Required",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.secondary,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                         )
                     }
                 }
@@ -1131,12 +1252,13 @@ private fun PermissionGateCard(
                 ) {
                     Button(
                         onClick = onGrantClick,
+                        shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.secondary
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .height(46.dp)
                             .testTag(testTag)
                     ) {
                         Text(buttonLabel, maxLines = 1)

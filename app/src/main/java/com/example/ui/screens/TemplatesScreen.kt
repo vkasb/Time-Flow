@@ -3,7 +3,6 @@ package com.example.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +30,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -41,11 +41,12 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,12 +69,16 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.CuratedEmojis
 import com.example.data.DayTemplateUiModel
 import com.example.data.TemplateBlockDto
+import com.example.ui.components.CadenceScreenTopBar
+import com.example.ui.components.CadenceTopActionButton
+import com.example.ui.components.EmptyStateShowcaseCard
 import com.example.ui.theme.MonoTimeStyle
 import com.example.ui.theme.parseHexColor
 import com.example.util.DateTimeUtils
@@ -230,48 +235,29 @@ fun TemplatesScreen(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            // Header matching Reference Screenshot 1
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Templates",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
+            CadenceScreenTopBar(
+                title = "Templates",
+                subtitle = if (uiState.templates.isEmpty()) {
+                    "Reusable routine blueprints"
+                } else {
+                    "${uiState.templates.size} saved blueprints"
+                },
+                actions = {
+                    CadenceTopActionButton(
+                        icon = Icons.Default.AccountBalanceWallet,
+                        contentDescription = "Open Hisab Book",
                         onClick = onOpenLedger,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("templates_open_ledger_button")
-                    ) {
-                        Icon(
-                            Icons.Default.AccountBalanceWallet,
-                            contentDescription = "Open Hisab Book",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("templates_open_ledger_button")
+                    )
 
                     Box {
-                        IconButton(
+                        CadenceTopActionButton(
+                            icon = Icons.Default.MoreVert,
+                            contentDescription = "Templates menu",
                             onClick = { overflowExpanded = true },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("templates_overflow_button")
-                        ) {
-                            Icon(
-                                Icons.Default.MoreVert,
-                                contentDescription = "Templates menu",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
+                            modifier = Modifier.testTag("templates_overflow_button")
+                        )
                         DropdownMenu(
                             expanded = overflowExpanded,
                             onDismissRequest = { overflowExpanded = false }
@@ -304,37 +290,32 @@ fun TemplatesScreen(
                         }
                     }
                 }
-            }
+            )
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 104.dp),
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 104.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (uiState.templates.isEmpty()) {
                     item(key = "templates_empty") {
-                        Card(
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+                        EmptyStateShowcaseCard(
+                            icon = Icons.Default.Description,
+                            title = "No Templates Created Yet",
+                            description = "Tap + to create reusable routine templates. Deleting a template cleanly removes all schedule blocks applied from it."
                         ) {
-                            Column(
-                                modifier = Modifier.padding(22.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                            Button(
+                                onClick = onOpenCreateCustomDialog,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.secondary,
+                                    contentColor = MaterialTheme.colorScheme.onSecondary
+                                ),
+                                modifier = Modifier.height(48.dp)
                             ) {
-                                Text(
-                                    text = "No Templates Created Yet",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = "Tap + to create reusable routine templates. Deleting a template cleanly removes all schedule blocks applied from it.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Create Template")
                             }
                         }
                     }
@@ -464,44 +445,78 @@ private fun DayTemplateCard(
 ) {
     var expanded by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val firstAccent = parseHexColor(
+        template.blocks.firstOrNull { !it.isEmptyTime() }?.colorHex ?: "",
+        MaterialTheme.colorScheme.primary
+    )
 
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ElevatedCard(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+        ),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onOpenDetail)
             .testTag("template_card_${template.entity.id}")
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(11.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = firstAccent.copy(alpha = 0.14f),
+                    modifier = Modifier.size(46.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(text = template.entity.emoji, fontSize = 22.sp)
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
                     Text(
-                        text = "${template.entity.emoji} ${template.entity.name}",
+                        text = template.entity.name,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = buildString {
-                            append("1 day · ${template.activeBlocksCount} blocks · ${DateTimeUtils.formatDuration(template.totalMinutes)}")
-                            if (template.emptySlotsCount > 0) append(" · ${template.emptySlotsCount} empty")
-                            if (appliedCount > 0) append(" · $appliedCount active")
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (appliedCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${template.activeBlocksCount} blocks · ${DateTimeUtils.formatDuration(template.totalMinutes)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (appliedCount > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = "$appliedCount active",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
                 }
 
                 Box {
@@ -559,26 +574,33 @@ private fun DayTemplateCard(
                 }
             }
 
-            // 24h mini visual timeline ribbon
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
+            // 24h mini visual timeline ribbon inside subtle pill container
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                drawRoundRect(
-                    color = trackColor,
-                    cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
-                )
-                template.blocks.filter { !it.isEmptyTime() }.forEach { b ->
-                    val leftX = (b.startMinutes / 1440f) * size.width
-                    val widthPx = ((b.endMinutes - b.startMinutes) / 1440f * size.width).coerceAtLeast(4f)
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 7.dp)
+                        .height(7.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                ) {
                     drawRoundRect(
-                        color = parseHexColor(b.colorHex),
-                        topLeft = Offset(leftX, 0f),
-                        size = Size(widthPx, size.height),
-                        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                        color = trackColor,
+                        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
                     )
+                    template.blocks.filter { !it.isEmptyTime() }.forEach { b ->
+                        val leftX = (b.startMinutes / 1440f) * size.width
+                        val widthPx = ((b.endMinutes - b.startMinutes) / 1440f * size.width).coerceAtLeast(4f)
+                        drawRoundRect(
+                            color = parseHexColor(b.colorHex),
+                            topLeft = Offset(leftX, 0f),
+                            size = Size(widthPx, size.height),
+                            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                        )
+                    }
                 }
             }
 
@@ -587,11 +609,14 @@ private fun DayTemplateCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(
+                FilledTonalButton(
                     onClick = { expanded = !expanded },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.height(38.dp)
                 ) {
                     Text(if (expanded) "Hide Blocks" else "Quick Preview", style = MaterialTheme.typography.labelLarge)
+                    Spacer(Modifier.width(4.dp))
                     Icon(
                         if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         contentDescription = null,
@@ -601,6 +626,7 @@ private fun DayTemplateCard(
 
                 Button(
                     onClick = onApply,
+                    shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
@@ -625,9 +651,9 @@ private fun DayTemplateCard(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .padding(horizontal = 11.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -642,7 +668,13 @@ private fun DayTemplateCard(
                                         .clip(CircleShape)
                                         .background(parseHexColor(b.colorHex))
                                 )
-                                Text(text = "${b.emoji} ${b.title}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                                Text(
+                                    text = "${b.emoji} ${b.title}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             Text(
                                 text = "${DateTimeUtils.formatMinutesOfDay(b.startMinutes, use24h)}–${DateTimeUtils.formatMinutesOfDay(b.endMinutes, use24h)}",
@@ -769,7 +801,7 @@ private fun ApplyTemplateDialog(
 
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
                 ) {
                     Row(
                         modifier = Modifier

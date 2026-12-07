@@ -17,6 +17,9 @@ import com.example.data.TemplateBlockDto
 import com.example.data.TimeBlockEntity
 import com.example.data.TimelineItem
 import com.example.data.UserPreferences
+import com.example.alarm.ActiveAlertRecord
+import com.example.alarm.ActiveAlertStore
+import com.example.alarm.AlarmAudioService
 import com.example.alarm.RoutineAlarmScheduler
 import com.example.ui.theme.ThemeMode
 import com.example.util.AlertEngine
@@ -271,13 +274,12 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
         // run inside a mediaPlayback ForegroundService with WakeLock so OEMs don't silence audio.
         if (!alertEngine.isAppInForeground()) return
 
+        val appContext = getApplication<Application>()
         val state = uiState.value
         val todayBlocks = state.todayBlocks
         val prefs = state.preferences
         if (prefs.isDateMuted(todayKey)) return
         val voiceLang = prefs.voiceLanguage
-        val tone = prefs.selectedTone
-        val voiceName = prefs.preferredVoiceName
 
         todayBlocks.forEach { block ->
             if (!block.reminderEnabled) return@forEach
@@ -290,42 +292,37 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
                 block.preAlarmMinutes
             }
 
-            val rawChime = block.alertSound && prefs.chimeEnabled
-            val rawSelectedTone = block.alertSound && prefs.systemRingtoneEnabled
-            val rawCustomTone = if (block.alertSound) block.customToneUri else ""
-            val rawVoice = block.alertVoice && prefs.voiceAlertEnabled
-            val anyRawAudio = rawChime || rawSelectedTone || rawCustomTone.isNotBlank() || rawVoice
-            val useLegacyFallback = !anyRawAudio && (block.alertSound || block.alertVoice)
-
-            val effectiveChime = if (useLegacyFallback) prefs.chimeEnabled else rawChime
-            val effectiveSelectedTone = if (useLegacyFallback) prefs.systemRingtoneEnabled else rawSelectedTone
-            val effectiveCustomTone = if (useLegacyFallback) block.customToneUri else rawCustomTone
-            val effectiveVoice = if (useLegacyFallback) prefs.voiceAlertEnabled else rawVoice
-
             if (effectivePreAlarm > 0) {
                 val preMinute = block.startMinutes - effectivePreAlarm
                 if (preMinute >= 0 && nowMins == preMinute) {
                     val key = "pre_${block.id}_${todayKey}_$preMinute"
-                    if (alertEngine.markAlertFiredIfNew(key)) {
+                    if (!ActiveAlertStore.isAlertAcknowledged(appContext, key) &&
+                        alertEngine.markAlertFiredIfNew(key)
+                    ) {
                         val msg = alertEngine.buildAnnouncementText(
                             block.title, isPreAlarm = true, effectivePreAlarm, voiceLang
                         )
-                        alertEngine.triggerBlockAlert(
+                        val record = ActiveAlertRecord(
+                            alertId = key,
+                            notifId = kotlin.math.abs(key.hashCode()) % 800_000 + 10_000,
                             title = block.title,
+                            subtitle = "Upcoming in ${effectivePreAlarm}m",
+                            body = msg,
+                            emoji = block.emoji,
+                            customToneUri = block.customToneUri,
+                            isLedgerReminder = false,
                             isPreAlarm = true,
                             preAlarmMinutes = effectivePreAlarm,
-                            chimeEnabled = effectiveChime,
-                            vibrate = block.alertVibrate,
-                            notification = block.alertNotification,
-                            voiceEnabled = effectiveVoice,
-                            voiceLanguage = voiceLang,
-                            alertTone = tone,
-                            preferredVoiceName = voiceName,
-                            systemRingtoneEnabled = effectiveSelectedTone,
-                            systemRingtoneUri = prefs.systemRingtoneUri,
-                            flashEnabled = prefs.flashAlertEnabled,
-                            customToneUriOverride = effectiveCustomTone
+                            soundEnabled = block.alertSound,
+                            vibrateEnabled = block.alertVibrate,
+                            notificationEnabled = block.alertNotification,
+                            voiceEnabled = block.alertVoice,
+                            customSpoken = msg,
+                            isSnooze = false,
+                            triggeredAtMillis = System.currentTimeMillis(),
+                            acknowledged = false
                         )
+                        ActiveAlertStore.triggerAndPersistAlert(appContext, record)
                         _activeAlertBanner.value = ActiveAlertBanner(
                             id = key,
                             title = "Upcoming in ${effectivePreAlarm}m",
@@ -340,26 +337,33 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
             // Start time alert check
             if (nowMins == block.startMinutes) {
                 val key = "start_${block.id}_${todayKey}_${block.startMinutes}"
-                if (alertEngine.markAlertFiredIfNew(key)) {
+                if (!ActiveAlertStore.isAlertAcknowledged(appContext, key) &&
+                    alertEngine.markAlertFiredIfNew(key)
+                ) {
                     val msg = alertEngine.buildAnnouncementText(
                         block.title, isPreAlarm = false, 0, voiceLang
                     )
-                    alertEngine.triggerBlockAlert(
+                    val record = ActiveAlertRecord(
+                        alertId = key,
+                        notifId = kotlin.math.abs(key.hashCode()) % 800_000 + 10_000,
                         title = block.title,
+                        subtitle = "Time to Start",
+                        body = msg,
+                        emoji = block.emoji,
+                        customToneUri = block.customToneUri,
+                        isLedgerReminder = false,
                         isPreAlarm = false,
                         preAlarmMinutes = 0,
-                        chimeEnabled = effectiveChime,
-                        vibrate = block.alertVibrate,
-                        notification = block.alertNotification,
-                        voiceEnabled = effectiveVoice,
-                        voiceLanguage = voiceLang,
-                        alertTone = tone,
-                        preferredVoiceName = voiceName,
-                        systemRingtoneEnabled = effectiveSelectedTone,
-                        systemRingtoneUri = prefs.systemRingtoneUri,
-                        flashEnabled = prefs.flashAlertEnabled,
-                        customToneUriOverride = effectiveCustomTone
+                        soundEnabled = block.alertSound,
+                        vibrateEnabled = block.alertVibrate,
+                        notificationEnabled = block.alertNotification,
+                        voiceEnabled = block.alertVoice,
+                        customSpoken = msg,
+                        isSnooze = false,
+                        triggeredAtMillis = System.currentTimeMillis(),
+                        acknowledged = false
                     )
+                    ActiveAlertStore.triggerAndPersistAlert(appContext, record)
                     _activeAlertBanner.value = ActiveAlertBanner(
                         id = key,
                         title = "Time to Start",
@@ -808,8 +812,22 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
-    fun dismissAlertBanner() {
+    fun readAndStopActiveAlarm() {
+        val appContext = getApplication<Application>()
+        val targetId = _activeAlertBanner.value?.id.orEmpty()
+        ActiveAlertStore.acknowledgeAlert(appContext, targetId)
+        try {
+            appContext.startService(AlarmAudioService.createReadAndStopIntent(appContext, targetId))
+        } catch (_: Exception) {
+        }
         alertEngine.stopActivePlayback()
+        _activeAlertBanner.value = null
+    }
+
+    fun dismissAlertBanner() {
+        if (_activeAlertBanner.value?.id?.startsWith("test_") == true) {
+            alertEngine.stopActivePlayback()
+        }
         _activeAlertBanner.value = null
     }
 

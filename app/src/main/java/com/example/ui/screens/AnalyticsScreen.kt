@@ -3,14 +3,13 @@ package com.example.ui.screens
 import android.content.Intent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,13 +17,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Schedule
@@ -32,12 +28,11 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -70,6 +65,9 @@ import com.example.R
 import com.example.data.AnalyticsSnapshot
 import com.example.data.DailyBarStat
 import com.example.data.TagStatItem
+import com.example.ui.components.CadenceDateSwitcherBar
+import com.example.ui.components.CadenceScreenTopBar
+import com.example.ui.components.CadenceTopActionButton
 import com.example.ui.theme.MonoTimeStyle
 import com.example.ui.theme.parseHexColor
 import com.example.util.DateTimeUtils
@@ -106,47 +104,24 @@ fun AnalyticsScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Statistics",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
+        CadenceScreenTopBar(
+            title = "Statistics",
+            subtitle = "${DateTimeUtils.formatDuration(snapshot.totalScheduledMinutes)} scheduled · $completedPct% done",
+            actions = {
+                CadenceTopActionButton(
+                    icon = Icons.Default.AccountBalanceWallet,
+                    contentDescription = "Open Hisab Book",
                     onClick = onOpenLedger,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("stats_open_ledger_button")
-                ) {
-                    Icon(
-                        Icons.Default.AccountBalanceWallet,
-                        contentDescription = "Open Hisab Book",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("stats_open_ledger_button")
+                )
                 Box {
-                    IconButton(
+                    CadenceTopActionButton(
+                        icon = Icons.Default.MoreVert,
+                        contentDescription = "Statistics options",
                         onClick = { overflowExpanded = true },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("stats_overflow_button")
-                    ) {
-                        Icon(
-                            Icons.Default.MoreVert,
-                            contentDescription = "Statistics options",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                        modifier = Modifier.testTag("stats_overflow_button")
+                    )
                     DropdownMenu(
                         expanded = overflowExpanded,
                         onDismissRequest = { overflowExpanded = false }
@@ -170,57 +145,29 @@ fun AnalyticsScreen(
                     }
                 }
             }
-        }
+        )
 
-        // Date Selector matching Reference Screenshot 6: < [ Sat, 28 Nov 2026 ] >
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
-            IconButton(
-                onClick = { onShiftDate(-1) },
-                modifier = Modifier.size(48.dp)
-            ) {
-                Icon(Icons.Default.ChevronLeft, contentDescription = "Previous day")
-            }
-
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 1.dp,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                    .clickable(onClick = onOpenAlertCalendar)
-            ) {
-                Text(
-                    text = if (selectedRangeIndex == 0) {
-                        DateTimeUtils.formatShortDateWithYear(uiState.selectedDateKey)
-                    } else {
-                        "7 Days ending ${DateTimeUtils.formatDateHeader(uiState.selectedDateKey)}"
-                    },
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
-                )
-            }
-
-            IconButton(
-                onClick = { onShiftDate(1) },
-                modifier = Modifier.size(48.dp)
-            ) {
-                Icon(Icons.Default.ChevronRight, contentDescription = "Next day")
-            }
+            CadenceDateSwitcherBar(
+                dateLabel = if (selectedRangeIndex == 0) {
+                    DateTimeUtils.formatShortDateWithYear(uiState.selectedDateKey)
+                } else {
+                    "7 Days · ${DateTimeUtils.formatDateHeader(uiState.selectedDateKey)}"
+                },
+                onPrevious = { onShiftDate(-1) },
+                onNext = { onShiftDate(1) },
+                onCenterClick = onOpenAlertCalendar
+            )
         }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 104.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Day / 7-Day Selector
             item(key = "range_toggle") {
@@ -243,15 +190,16 @@ fun AnalyticsScreen(
                 }
             }
 
-            // Ring / Donut Card + Share Button matching Reference Screenshot 6
+            // Ring / Donut Hero Card + Share Button
             item(key = "ring_chart_card") {
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                ElevatedCard(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.elevatedCardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+                    ),
+                    elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
                         .testTag("statistics_donut_card")
                 ) {
                     Column(
@@ -275,8 +223,22 @@ fun AnalyticsScreen(
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Column {
+                                Text(
+                                    text = "Activity Distribution",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "${snapshot.tagStats.size} categories · $totalBlocks blocks",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
                             Button(
                                 onClick = {
                                     val periodLabel = if (selectedRangeIndex == 0) {
@@ -296,7 +258,7 @@ fun AnalyticsScreen(
                                     containerColor = MaterialTheme.colorScheme.secondary,
                                     contentColor = MaterialTheme.colorScheme.onSecondary
                                 ),
-                                contentPadding = PaddingValues(horizontal = 22.dp, vertical = 8.dp),
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
                                 modifier = Modifier.testTag("statistics_share_button")
                             ) {
                                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -308,69 +270,90 @@ fun AnalyticsScreen(
                 }
             }
 
-            // Completed / Uncompleted Card matching Reference Screenshot 6
+            // 2-Column KPI Completion Card
             item(key = "completion_card") {
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                ElevatedCard(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.elevatedCardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+                    ),
+                    elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
                         .testTag("statistics_completion_card")
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Icon(
-                                Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(30.dp)
-                            )
-                            Column {
-                                Text(
-                                    text = "Completed blocks",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.CheckCircle,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = "Completed",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                                 Text(
                                     text = "$completedBlocks ($completedPct%)",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Icon(
-                                Icons.Default.RadioButtonUnchecked,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(30.dp)
-                            )
-                            Column {
-                                Text(
-                                    text = "Uncompleted blocks",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.RadioButtonUnchecked,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = "Remaining",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.secondary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                                 Text(
                                     text = "$uncompletedBlocks ($uncompletedPct%)",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
@@ -378,88 +361,119 @@ fun AnalyticsScreen(
                 }
             }
 
-            // Activity Pills Breakdown + Empty Time matching Reference Screenshot 6
+            // Activity Pills Breakdown + Progress Bars inside ElevatedCard
             item(key = "activity_breakdown_list") {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                val maxStatMins = (snapshot.tagStats.maxOfOrNull { it.minutes } ?: 1).coerceAtLeast(1)
+                ElevatedCard(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.elevatedCardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+                    ),
+                    elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    snapshot.tagStats.forEach { stat ->
-                        val color = parseHexColor(stat.tag.colorHex, MaterialTheme.colorScheme.primary)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = color
-                            ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp)
+                    ) {
+                        Text(
+                            text = "Time Breakdown",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+
+                        snapshot.tagStats.forEach { stat ->
+                            val color = parseHexColor(stat.tag.colorHex, MaterialTheme.colorScheme.primary)
+                            val fraction = (stat.minutes.toFloat() / maxStatMins.toFloat()).coerceIn(0.06f, 1f)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(text = stat.tag.emoji, fontSize = 15.sp)
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = color
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                        ) {
+                                            Text(text = stat.tag.emoji, fontSize = 14.sp)
+                                            Text(
+                                                text = stat.tag.name,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = Color.White,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
                                     Text(
-                                        text = stat.tag.name,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        text = DateTimeUtils.formatDuration(stat.minutes),
+                                        style = MonoTimeStyle,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(fraction)
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(color)
                                     )
                                 }
                             }
-                            Text(
-                                text = DateTimeUtils.formatDuration(stat.minutes),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.Medium
-                            )
                         }
-                    }
 
-                    // Outlined Empty time pill matching Reference Screenshot 6
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
                         Surface(
-                            shape = RoundedCornerShape(50),
-                            color = Color.Transparent,
-                            modifier = Modifier.border(
-                                width = 1.dp,
-                                color = MaterialTheme.colorScheme.outline,
-                                shape = RoundedCornerShape(50)
-                            )
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    Icons.Default.Schedule,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Schedule,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Empty time",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
                                 Text(
-                                    text = "Empty time",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    text = DateTimeUtils.formatDuration(snapshot.totalFreeMinutes),
+                                    style = MonoTimeStyle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
-
-                        Text(
-                            text = DateTimeUtils.formatDuration(snapshot.totalFreeMinutes),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.Medium
-                        )
                     }
                 }
             }
@@ -467,13 +481,13 @@ fun AnalyticsScreen(
             // 7-Day Daily Bars Card (shown when 7-Day mode is selected)
             if (selectedRangeIndex == 1) {
                 item(key = "seven_day_bars") {
-                    Card(
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
+                    ElevatedCard(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.elevatedCardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+                        ),
+                        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier.padding(18.dp),
@@ -515,7 +529,7 @@ private fun StatisticsRingChart(
     scheduledMinutes: Int,
     emptyMinutes: Int
 ) {
-    val emptyTrack = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+    val emptyTrack = MaterialTheme.colorScheme.surfaceContainerHigh
     val totalDay = (scheduledMinutes + emptyMinutes).coerceAtLeast(1)
 
     Box(
@@ -523,7 +537,7 @@ private fun StatisticsRingChart(
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokeWidth = 42.dp.toPx()
+            val strokeWidth = 38.dp.toPx()
             val diameter = size.minDimension - strokeWidth
             val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
             val arcSize = Size(diameter, diameter)
@@ -542,7 +556,7 @@ private fun StatisticsRingChart(
             val totalScheduledSweep = ((scheduledMinutes.toFloat() / totalDay.toFloat()) * 360f).coerceIn(0f, 360f)
 
             var startAngle = -90f
-            val gapDeg = if (tagStats.size > 1) 1.5f else 0f
+            val gapDeg = if (tagStats.size > 1) 1.8f else 0f
             tagStats.forEach { stat ->
                 val rawSweep = (stat.minutes.toFloat() / totalTagMins.toFloat()) * totalScheduledSweep
                 val drawSweep = (rawSweep - gapDeg).coerceAtLeast(1.5f)
@@ -582,7 +596,7 @@ private fun SevenDayStackedBarChart(
     modifier: Modifier = Modifier
 ) {
     if (bars.isEmpty()) return
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val primaryColor = MaterialTheme.colorScheme.primary
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {

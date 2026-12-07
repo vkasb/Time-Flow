@@ -6,7 +6,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -14,9 +13,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
@@ -51,11 +53,12 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -89,13 +92,18 @@ import com.example.data.CuratedEmojis
 import com.example.data.DayTemplateUiModel
 import com.example.data.TagEntity
 import com.example.data.TemplateBlockDto
+import com.example.ui.components.CadenceScreenTopBar
 import com.example.ui.components.CadenceTimePickerDialog
+import com.example.ui.components.CadenceTopActionButton
+import com.example.ui.components.EmptyStateShowcaseCard
+import com.example.ui.components.TimelineNodeColumn
+import com.example.ui.theme.MonoTimeStyle
 import com.example.ui.theme.parseHexColor
 import com.example.util.AlertEngine
 import com.example.util.DateTimeUtils
 
 /**
- * Full-screen Template Detail timeline view matching Reference Screenshot 1 (School Time Table Winter).
+ * Full-screen Template Detail timeline view with native Material 3 rail and elevated cards.
  */
 @Composable
 fun TemplateDetailScreen(
@@ -128,18 +136,11 @@ fun TemplateDetailScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Top Header: <-  Template Name   ...
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 4.dp, end = 6.dp, top = 10.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
+        CadenceScreenTopBar(
+            title = "${template.entity.emoji} ${template.entity.name}",
+            subtitle = "${template.activeBlocksCount} blocks · ${DateTimeUtils.formatDuration(template.totalMinutes)}",
+            onTitleClick = { showRenameDialog = true },
+            navigationIcon = {
                 IconButton(
                     onClick = onBack,
                     modifier = Modifier
@@ -149,51 +150,37 @@ fun TemplateDetailScreen(
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back to templates",
-                        tint = MaterialTheme.colorScheme.onBackground
+                        tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
-                Text(
-                    text = template.entity.name,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .clickable { showRenameDialog = true }
-                        .padding(vertical = 8.dp)
-                )
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            },
+            actions = {
                 if (appliedCount > 0) {
-                    TextButton(
+                    FilledTonalButton(
                         onClick = onSyncToSchedule,
-                        modifier = Modifier.testTag("template_detail_sync_button")
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .height(38.dp)
+                            .testTag("template_detail_sync_button")
                     ) {
                         Icon(
                             Icons.Default.Sync,
                             contentDescription = "Sync changes to schedule",
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text("Sync", fontWeight = FontWeight.SemiBold)
+                        Text("Sync", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
                     }
                 }
                 Box {
-                    IconButton(
+                    CadenceTopActionButton(
+                        icon = Icons.Default.MoreVert,
+                        contentDescription = "Template actions",
                         onClick = { menuExpanded = true },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("template_detail_menu_button")
-                    ) {
-                        Icon(
-                            Icons.Default.MoreVert,
-                            contentDescription = "Template actions",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                        modifier = Modifier.testTag("template_detail_menu_button")
+                    )
                     DropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false }
@@ -235,59 +222,41 @@ fun TemplateDetailScreen(
                     }
                 }
             }
-        }
+        )
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 12.dp, end = 14.dp, top = 6.dp, bottom = 112.dp),
+            contentPadding = PaddingValues(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (sortedBlocksWithIndex.isEmpty()) {
                 item(key = "tpl_empty_blocks") {
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                    EmptyStateShowcaseCard(
+                        icon = Icons.Default.Description,
+                        title = "No Blocks in \"${template.entity.name}\"",
+                        description = "Tap the + button below to add periods, study slots, or activities to this template."
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(22.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                        Button(
+                            onClick = onAddBlock,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.secondary,
+                                contentColor = MaterialTheme.colorScheme.onSecondary
+                            ),
+                            modifier = Modifier.height(48.dp)
                         ) {
-                            Text(
-                                text = "No Blocks in \"${template.entity.name}\"",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Tap the + button below to add periods, study slots, or activities to this template.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Button(
-                                onClick = onAddBlock,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.secondary,
-                                    contentColor = MaterialTheme.colorScheme.onSecondary
-                                )
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Add First Block")
-                            }
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Add First Block")
                         }
                     }
                 }
             } else {
+                val lastIdx = sortedBlocksWithIndex.lastIndex
                 itemsIndexed(
                     items = sortedBlocksWithIndex,
                     key = { pos, pair -> "${pair.first}_${pair.second.startMinutes}_${pair.second.title}_$pos" }
-                ) { _, (originalIndex, dto) ->
+                ) { listIndex, (originalIndex, dto) ->
                     val isEmptySlot = dto.isEmptyTime()
                     val tag = tagsById[dto.tagId]
                     val pillColor = parseHexColor(tag?.colorHex ?: dto.colorHex, MaterialTheme.colorScheme.primary)
@@ -297,32 +266,44 @@ fun TemplateDetailScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.Top
                     ) {
-                        // Left Start Time Label
-                        Text(
-                            text = DateTimeUtils.formatMinutesOfDay(dto.startMinutes, use24h).lowercase(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Column(
                             modifier = Modifier
-                                .width(64.dp)
-                                .padding(top = 8.dp)
+                                .width(58.dp)
+                                .padding(top = 10.dp),
+                            horizontalAlignment = Alignment.End
+                        ) {
+                            Text(
+                                text = DateTimeUtils.formatMinutesOfDay(dto.startMinutes, use24h).lowercase(),
+                                style = MonoTimeStyle.copy(fontSize = 11.5.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = DateTimeUtils.formatMinutesOfDay(dto.endMinutes, use24h).lowercase(),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                maxLines = 1
+                            )
+                        }
+
+                        TimelineNodeColumn(
+                            nodeColor = pillColor,
+                            isSoftGap = isEmptySlot,
+                            isFirst = listIndex == 0,
+                            isLast = listIndex == lastIdx
                         )
 
                         if (isEmptySlot) {
                             Surface(
+                                onClick = { onOpenBlockAt(originalIndex) },
                                 shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .border(
-                                        1.dp,
-                                        MaterialTheme.colorScheme.outlineVariant,
-                                        RoundedCornerShape(16.dp)
-                                    )
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable { onOpenBlockAt(originalIndex) }
                                     .testTag("template_empty_block_card_$originalIndex")
                             ) {
                                 Row(
@@ -342,7 +323,7 @@ fun TemplateDetailScreen(
                                             Text(
                                                 text = "Empty Time",
                                                 style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Medium,
+                                                fontWeight = FontWeight.SemiBold,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                             Text(
@@ -352,105 +333,130 @@ fun TemplateDetailScreen(
                                             )
                                         }
                                     }
-                                    Text(
-                                        text = "+ Fill",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                    ) {
+                                        Text(
+                                            text = "+ Fill",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
                                 }
                             }
                         } else {
-                            // Pure White Rounded Block Card matching Reference Image 1
-                            Card(
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                            ElevatedCard(
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.elevatedCardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+                                ),
+                                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .border(
-                                        1.dp,
-                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
-                                        RoundedCornerShape(16.dp)
-                                    )
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .clip(RoundedCornerShape(18.dp))
                                     .clickable { onOpenBlockAt(originalIndex) }
                                     .testTag("template_block_card_$originalIndex")
                             ) {
-                                Column(
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        .height(IntrinsicSize.Min)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                    Box(
+                                        modifier = Modifier
+                                            .width(4.5.dp)
+                                            .fillMaxHeight()
+                                            .background(pillColor)
+                                    )
+
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(horizontal = 13.dp, vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(7.dp)
                                     ) {
-                                        // Colored Activity Pill
-                                        Surface(
-                                            shape = RoundedCornerShape(50),
-                                            color = pillColor
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = pillColor
                                             ) {
-                                                Text(text = pillEmoji, fontSize = 13.sp)
-                                                Text(
-                                                    text = pillLabel,
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    color = Color.White,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                ) {
+                                                    Text(text = pillEmoji, fontSize = 13.sp)
+                                                    Text(
+                                                        text = pillLabel,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = Color.White,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+
+                                            IconButton(
+                                                onClick = { onToggleBlockAlert(originalIndex) },
+                                                modifier = Modifier.size(34.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (dto.reminderEnabled) Icons.Outlined.Notifications else Icons.Outlined.NotificationsOff,
+                                                    contentDescription = if (dto.reminderEnabled) "Alert active" else "Alert muted",
+                                                    tint = if (dto.reminderEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                                    modifier = Modifier.size(20.dp)
                                                 )
                                             }
                                         }
 
-                                        // Bell Icon Toggle on Top Right
-                                        IconButton(
-                                            onClick = { onToggleBlockAlert(originalIndex) },
-                                            modifier = Modifier.size(34.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = if (dto.reminderEnabled) Icons.Outlined.Notifications else Icons.Outlined.NotificationsOff,
-                                                contentDescription = if (dto.reminderEnabled) "Alert active" else "Alert muted",
-                                                tint = if (dto.reminderEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
-
-                                    if (dto.title.isNotBlank()) {
-                                        Text(
-                                            text = dto.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Text(
-                                            text = DateTimeUtils.formatDuration(durationMins),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        if (dto.customToneTitle.isNotBlank()) {
+                                        if (dto.title.isNotBlank()) {
                                             Text(
-                                                text = "♪ ${dto.customToneTitle}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                maxLines = 1,
+                                                text = dto.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis
                                             )
+                                        }
+
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = MaterialTheme.colorScheme.surfaceContainerLow
+                                            ) {
+                                                Text(
+                                                    text = DateTimeUtils.formatDuration(durationMins),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                            if (dto.customToneTitle.isNotBlank()) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                                ) {
+                                                    Text(
+                                                        text = "♪ ${dto.customToneTitle}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -478,7 +484,7 @@ fun TemplateDetailScreen(
 }
 
 /**
- * Full-screen Template Block Editor ("Edit block" / "New block") matching Reference Screenshot 2.
+ * Full-screen Template Block Editor ("Edit block" / "New block") using cohesive M3 tonal surfaces.
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -562,48 +568,33 @@ fun TemplateBlockEditorScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Top Bar: X   Edit block   [Delete]   ✓
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        CadenceScreenTopBar(
+            title = if (initialBlock == null) "New block" else "Edit block",
+            subtitle = templateName,
+            navigationIcon = {
                 IconButton(
                     onClick = onClose,
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("tpl_block_close_button")
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "Cancel", tint = MaterialTheme.colorScheme.onBackground)
+                    Icon(Icons.Default.Close, contentDescription = "Cancel", tint = MaterialTheme.colorScheme.onSurface)
                 }
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = if (initialBlock == null) "New block" else "Edit block",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            },
+            actions = {
                 if (initialBlock != null && onDelete != null) {
-                    IconButton(
+                    CadenceTopActionButton(
+                        icon = Icons.Default.Delete,
+                        contentDescription = "Delete block",
                         onClick = onDelete,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("tpl_block_delete_button")
-                    ) {
-                        Icon(
-                            Icons.Default.Delete,
-                            contentDescription = "Delete block",
-                            tint = MaterialTheme.colorScheme.secondary
-                        )
-                    }
+                        tint = MaterialTheme.colorScheme.secondary,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                        modifier = Modifier.testTag("tpl_block_delete_button")
+                    )
                 }
-                IconButton(
+                CadenceTopActionButton(
+                    icon = Icons.Default.Check,
+                    contentDescription = "Save block",
                     onClick = {
                         val resolvedTitle = title.trim().ifBlank { pillLabel }
                         val resolvedEnd = if (endMinutes <= startMinutes) {
@@ -631,440 +622,483 @@ fun TemplateBlockEditorScreen(
                             )
                         )
                     },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("tpl_block_save_button")
-                ) {
-                    Icon(
-                        Icons.Default.Check,
-                        contentDescription = "Save block",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("tpl_block_save_button")
+                )
             }
-        }
+        )
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Row 1: Template Name
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            // Section 1: Template & Activity
+            ElevatedCard(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.elevatedCardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+                ),
+                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.5.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(
-                    Icons.Outlined.Description,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
-                )
-                Text(
-                    text = templateName,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            // Row 2: Selected Activity Pill + Optional Activity Picker
-            Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Icon(
-                    Icons.Outlined.LocalOffer,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .padding(top = 10.dp)
-                        .size(22.dp)
-                )
                 Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = pillColor,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable { showActivityPicker = !showActivityPicker }
-                            .testTag("tpl_block_selected_activity")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(text = pillEmoji, fontSize = 15.sp)
-                            Text(
-                                text = pillLabel,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Icon(
-                                Icons.Default.Close,
-                                contentDescription = "Change activity",
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
+                        Icon(
+                            Icons.Outlined.Description,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = templateName,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
 
-                    AnimatedVisibility(visible = showActivityPicker) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.LocalOffer,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(top = 10.dp)
+                                .size(20.dp)
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            tags.forEach { tag ->
-                                val selected = tag.id == selectedTagId
-                                val tColor = parseHexColor(tag.colorHex)
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = {
-                                        selectedTagId = tag.id
-                                        showActivityPicker = false
-                                    },
-                                    leadingIcon = {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(10.dp)
-                                                .clip(CircleShape)
-                                                .background(tColor)
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = pillColor,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { showActivityPicker = !showActivityPicker }
+                                    .testTag("tpl_block_selected_activity")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(text = pillEmoji, fontSize = 15.sp)
+                                    Text(
+                                        text = pillLabel,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Change activity",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+
+                            AnimatedVisibility(visible = showActivityPicker) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    tags.forEach { tag ->
+                                        val selected = tag.id == selectedTagId
+                                        val tColor = parseHexColor(tag.colorHex)
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = {
+                                                selectedTagId = tag.id
+                                                showActivityPicker = false
+                                            },
+                                            leadingIcon = {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(10.dp)
+                                                        .clip(CircleShape)
+                                                        .background(tColor)
+                                                )
+                                            },
+                                            label = { Text("${tag.emoji} ${tag.name}") }
                                         )
-                                    },
-                                    label = { Text("${tag.emoji} ${tag.name}") }
-                                )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Row 3: Start & End Time Cards
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            // Section 2: Timing & Duration
+            ElevatedCard(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.elevatedCardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+                ),
+                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.5.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(
-                    Icons.Outlined.Schedule,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.Schedule,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            EditorValueCard(
+                                label = "Start",
+                                value = DateTimeUtils.formatMinutesOfDay(startMinutes, use24h).lowercase(),
+                                onClick = { showStartPicker = true },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("tpl_block_start_card")
+                            )
+                            EditorValueCard(
+                                label = "End",
+                                value = DateTimeUtils.formatMinutesOfDay(endMinutes, use24h).lowercase(),
+                                onClick = { showEndPicker = true },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("tpl_block_end_card")
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.HourglassEmpty,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(top = 14.dp)
+                                .size(20.dp)
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            EditorValueCard(
+                                label = "Duration",
+                                value = if (durationMinutes >= 60) {
+                                    DateTimeUtils.formatDuration(durationMinutes)
+                                } else {
+                                    "$durationMinutes minutes"
+                                },
+                                onClick = { showDurationChips = !showDurationChips },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("tpl_block_duration_card")
+                            )
+
+                            AnimatedVisibility(visible = showDurationChips) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(15, 20, 30, 40, 45, 60, 90, 120).forEach { mins ->
+                                        FilterChip(
+                                            selected = durationMinutes == mins,
+                                            onClick = {
+                                                endMinutes = (startMinutes + mins).coerceAtMost(1440)
+                                                showDurationChips = false
+                                            },
+                                            label = { Text(DateTimeUtils.formatDuration(mins)) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Section 3: Title & Notes
+            ElevatedCard(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.elevatedCardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+                ),
+                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.5.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.Subject,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        EditorInputCard(
+                            label = "Title (Optional)",
+                            value = title,
+                            onValueChange = { title = it },
+                            placeholder = "e.g., Period 4, Lunch, Revision",
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("tpl_block_title_input")
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.Subject,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        EditorInputCard(
+                            label = "Description (Optional)",
+                            value = notes,
+                            onValueChange = { notes = it },
+                            placeholder = "Add notes or chapter details",
+                            singleLine = false,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("tpl_block_notes_input")
+                        )
+                    }
+                }
+            }
+
+            // Section 4: Notifications
+            ElevatedCard(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.elevatedCardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+                ),
+                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.5.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Row(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    EditorValueCard(
-                        label = "Start",
-                        value = DateTimeUtils.formatMinutesOfDay(startMinutes, use24h).lowercase(),
-                        onClick = { showStartPicker = true },
+                    Icon(
+                        Icons.Outlined.Notifications,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier
-                            .weight(1f)
-                            .testTag("tpl_block_start_card")
+                            .padding(top = 2.dp)
+                            .size(20.dp)
                     )
-                    EditorValueCard(
-                        label = "End",
-                        value = DateTimeUtils.formatMinutesOfDay(endMinutes, use24h).lowercase(),
-                        onClick = { showEndPicker = true },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("tpl_block_end_card")
-                    )
-                }
-            }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "NOTIFICATIONS",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Bold
+                        )
 
-            // Row 4: Duration Card
-            Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Icon(
-                    Icons.Outlined.HourglassEmpty,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .padding(top = 18.dp)
-                        .size(22.dp)
-                )
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    EditorValueCard(
-                        label = "Duration",
-                        value = if (durationMinutes >= 60) {
-                            DateTimeUtils.formatDuration(durationMinutes)
-                        } else {
-                            "$durationMinutes minutes"
-                        },
-                        onClick = { showDurationChips = !showDurationChips },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("tpl_block_duration_card")
-                    )
-
-                    AnimatedVisibility(visible = showDurationChips) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf(15, 20, 30, 40, 45, 60, 90, 120).forEach { mins ->
-                                FilterChip(
-                                    selected = durationMinutes == mins,
-                                    onClick = {
-                                        endMinutes = (startMinutes + mins).coerceAtMost(1440)
-                                        showDurationChips = false
-                                    },
-                                    label = { Text(DateTimeUtils.formatDuration(mins)) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Row 5: Title (Optional) Card
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Outlined.Subject,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
-                )
-                EditorInputCard(
-                    label = "Title (Optional)",
-                    value = title,
-                    onValueChange = { title = it },
-                    placeholder = "e.g., Period 4, Lunch, Revision",
-                    singleLine = true,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("tpl_block_title_input")
-                )
-            }
-
-            // Row 6: Description (Optional) Card
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Outlined.Subject,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
-                )
-                EditorInputCard(
-                    label = "Description (Optional)",
-                    value = notes,
-                    onValueChange = { notes = it },
-                    placeholder = "Add notes or chapter details",
-                    singleLine = false,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("tpl_block_notes_input")
-                )
-            }
-
-            // Row 7: NOTIFICATIONS Section
-            Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Icon(
-                    Icons.Outlined.Notifications,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .padding(top = 26.dp)
-                        .size(22.dp)
-                )
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "NOTIFICATIONS",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    if (reminderEnabled) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { reminderEnabled = false }
-                                .testTag("tpl_block_active_notif_chip")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        if (reminderEnabled) {
+                            Surface(
+                                onClick = { reminderEnabled = false },
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                modifier = Modifier.testTag("tpl_block_active_notif_chip")
                             ) {
-                                Text(
-                                    text = if (preAlarmMinutes <= 0) "At start" else "$preAlarmMinutes min before",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "Disable notification",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = if (preAlarmMinutes <= 0) "At start" else "$preAlarmMinutes min before",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Disable notification",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
+                        Surface(
+                            onClick = {
                                 if (!reminderEnabled) {
                                     reminderEnabled = true
                                 } else {
                                     showNotificationOptions = !showNotificationOptions
                                 }
-                            }
-                            .testTag("tpl_block_add_notif_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.testTag("tpl_block_add_notif_button")
                         ) {
-                            Icon(
-                                Icons.Default.Add,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = if (!reminderEnabled) "Add notification" else "Customize alert",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-
-                    AnimatedVisibility(visible = reminderEnabled && showNotificationOptions) {
-                        Card(
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = "Alert Lead Time",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                Icon(
+                                    Icons.Default.Add,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                Text(
+                                    text = if (!reminderEnabled) "Add notification" else "Customize alert",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(visible = reminderEnabled && showNotificationOptions) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    listOf(0, 5, 10, 15, 30).forEach { mins ->
-                                        FilterChip(
-                                            selected = preAlarmMinutes == mins,
-                                            onClick = { preAlarmMinutes = mins },
-                                            label = { Text(if (mins == 0) "At start" else "${mins}m before") }
-                                        )
-                                    }
-                                }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Sound / Tone File", style = MaterialTheme.typography.bodySmall)
-                                    Switch(
-                                        checked = alertSound,
-                                        onCheckedChange = { alertSound = it }
+                                    Text(
+                                        text = "Alert Lead Time",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Voice Announcement (TTS)", style = MaterialTheme.typography.bodySmall)
-                                    Switch(
-                                        checked = alertVoice,
-                                        onCheckedChange = { alertVoice = it }
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Vibrate", style = MaterialTheme.typography.bodySmall)
-                                    Switch(checked = alertVibrate, onCheckedChange = { alertVibrate = it })
-                                }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.MusicNote,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Custom Tone File",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Text(
-                                            text = customToneTitle.ifBlank { "Global alarm tone" },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    if (customToneUri.isNotBlank()) {
-                                        IconButton(
-                                            onClick = {
-                                                customToneUri = ""
-                                                customToneTitle = ""
-                                            },
-                                            modifier = Modifier.size(34.dp)
-                                        ) {
-                                            Icon(Icons.Default.Close, contentDescription = "Clear tone", modifier = Modifier.size(16.dp))
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        listOf(0, 5, 10, 15, 30).forEach { mins ->
+                                            FilterChip(
+                                                selected = preAlarmMinutes == mins,
+                                                onClick = { preAlarmMinutes = mins },
+                                                label = { Text(if (mins == 0) "At start" else "${mins}m before") }
+                                            )
                                         }
                                     }
-                                    TextButton(
-                                        onClick = { tonePickerLauncher.launch(arrayOf("audio/*")) },
-                                        modifier = Modifier.testTag("tpl_block_pick_tone_button")
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(if (customToneUri.isBlank()) "Pick File" else "Change")
+                                        Text("Sound / Tone File", style = MaterialTheme.typography.bodySmall)
+                                        Switch(
+                                            checked = alertSound,
+                                            onCheckedChange = { alertSound = it }
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Voice Announcement (TTS)", style = MaterialTheme.typography.bodySmall)
+                                        Switch(
+                                            checked = alertVoice,
+                                            onCheckedChange = { alertVoice = it }
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Vibrate", style = MaterialTheme.typography.bodySmall)
+                                        Switch(checked = alertVibrate, onCheckedChange = { alertVibrate = it })
+                                    }
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.MusicNote,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Custom Tone File",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                text = customToneTitle.ifBlank { "Global alarm tone" },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (customToneUri.isNotBlank()) {
+                                            IconButton(
+                                                onClick = {
+                                                    customToneUri = ""
+                                                    customToneTitle = ""
+                                                },
+                                                modifier = Modifier.size(34.dp)
+                                            ) {
+                                                Icon(Icons.Default.Close, contentDescription = "Clear tone", modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                        TextButton(
+                                            onClick = { tonePickerLauncher.launch(arrayOf("audio/*")) },
+                                            modifier = Modifier.testTag("tpl_block_pick_tone_button")
+                                        ) {
+                                            Text(if (customToneUri.isBlank()) "Pick File" else "Change")
+                                        }
                                     }
                                 }
                             }
@@ -1113,12 +1147,10 @@ private fun EditorValueCard(
     modifier: Modifier = Modifier
 ) {
     Surface(
+        onClick = onClick,
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -1132,7 +1164,7 @@ private fun EditorValueCard(
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
@@ -1150,9 +1182,8 @@ private fun EditorInputCard(
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
     ) {
         Column(
             modifier = Modifier

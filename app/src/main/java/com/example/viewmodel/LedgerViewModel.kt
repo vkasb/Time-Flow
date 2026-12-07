@@ -17,6 +17,9 @@ import com.example.data.PartyFilter
 import com.example.data.PartyLedgerSummary
 import com.example.data.PreferencesRepository
 import com.example.data.UserPreferences
+import com.example.alarm.ActiveAlertRecord
+import com.example.alarm.ActiveAlertStore
+import com.example.alarm.AlarmAudioService
 import com.example.alarm.RoutineAlarmScheduler
 import com.example.util.AlertEngine
 import com.example.util.CurrencyUtils
@@ -177,6 +180,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
             while (isActive) {
                 delay(1000L)
                 if (!alertEngine.isAppInForeground()) continue
+                val appContext = getApplication<Application>()
                 val today = DateTimeUtils.todayDateKey()
                 val nowMins = DateTimeUtils.currentMinutesOfDay()
                 val state = uiState.value
@@ -186,7 +190,9 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                     if (reminder.isCompleted || !reminder.alertEnabled) return@forEach
                     if (reminder.dateKey == today && reminder.timeMinutes == nowMins) {
                         val fireKey = "lrem_${reminder.id}_${today}_$nowMins"
-                        if (alertEngine.markAlertFiredIfNew(fireKey)) {
+                        if (!ActiveAlertStore.isAlertAcknowledged(appContext, fireKey) &&
+                            alertEngine.markAlertFiredIfNew(fireKey)
+                        ) {
                             val amountText = if (reminder.amount > 0.01) {
                                 " (${CurrencyUtils.formatRupees(reminder.amount)})"
                             } else ""
@@ -202,24 +208,27 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                             } else {
                                 "Payment reminder: ${reminder.title}${if (reminder.amount > 0.01) ", amount ${CurrencyUtils.formatRupees(reminder.amount)}" else ""}."
                             }
-                            alertEngine.triggerBlockAlert(
+                            val record = ActiveAlertRecord(
+                                alertId = fireKey,
+                                notifId = kotlin.math.abs(fireKey.hashCode()) % 800_000 + 10_000,
                                 title = reminder.title,
+                                subtitle = "Payment Reminder",
+                                body = body,
+                                emoji = "💰",
+                                customToneUri = "",
+                                isLedgerReminder = true,
                                 isPreAlarm = false,
                                 preAlarmMinutes = 0,
-                                chimeEnabled = prefs.chimeEnabled,
-                                vibrate = true,
-                                notification = true,
-                                voiceEnabled = prefs.voiceAlertEnabled && reminder.alertVoice,
-                                voiceLanguage = prefs.voiceLanguage,
-                                alertTone = prefs.selectedTone,
-                                preferredVoiceName = prefs.preferredVoiceName,
-                                systemRingtoneEnabled = prefs.systemRingtoneEnabled,
-                                systemRingtoneUri = prefs.systemRingtoneUri,
-                                flashEnabled = prefs.flashAlertEnabled,
+                                soundEnabled = true,
+                                vibrateEnabled = true,
+                                notificationEnabled = true,
+                                voiceEnabled = reminder.alertVoice,
                                 customSpoken = spoken,
-                                customBody = body,
-                                customNotifTitle = "Payment Reminder"
+                                isSnooze = false,
+                                triggeredAtMillis = System.currentTimeMillis(),
+                                acknowledged = false
                             )
+                            ActiveAlertStore.triggerAndPersistAlert(appContext, record)
                             _activeReminderBanner.value = ActiveAlertBanner(
                                 id = fireKey,
                                 title = "Payment Reminder",
@@ -426,6 +435,18 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
             preferencesRepository.clearLedgerPin()
             showMessage("Hisab Book PIN lock removed")
         }
+    }
+
+    fun readAndStopReminderAlarm() {
+        val appContext = getApplication<Application>()
+        val targetId = _activeReminderBanner.value?.id.orEmpty()
+        ActiveAlertStore.acknowledgeAlert(appContext, targetId)
+        try {
+            appContext.startService(AlarmAudioService.createReadAndStopIntent(appContext, targetId))
+        } catch (_: Exception) {
+        }
+        alertEngine.stopActivePlayback()
+        _activeReminderBanner.value = null
     }
 
     fun dismissReminderBanner() {

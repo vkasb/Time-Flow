@@ -190,12 +190,7 @@ fun LedgerSuiteShell(
         }
     }
 
-    LaunchedEffect(uiState.activeReminderBanner?.id) {
-        if (uiState.activeReminderBanner != null) {
-            delay(8000L)
-            ledgerViewModel.dismissReminderBanner()
-        }
-    }
+    // Do not auto-dismiss active payment reminder banner until user clicks Read & Stop Alarm
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavigationRail = maxWidth >= 680.dp
@@ -206,8 +201,9 @@ fun LedgerSuiteShell(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
                 Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 1.dp
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    tonalElevation = 1.dp,
+                    shadowElevation = 2.dp
                 ) {
                     Column {
                         Row(
@@ -272,14 +268,14 @@ fun LedgerSuiteShell(
                                 )
                             }
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                     }
                 }
             },
             bottomBar = {
                 if (!useNavigationRail) {
                     NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                         tonalElevation = 3.dp
                     ) {
                         LedgerDestination.entries.forEach { dest ->
@@ -481,7 +477,7 @@ fun LedgerSuiteShell(
             uiState.activeReminderBanner?.let { banner ->
                 LedgerAlertBannerCard(
                     banner = banner,
-                    onDismiss = ledgerViewModel::dismissReminderBanner
+                    onReadAndStop = ledgerViewModel::readAndStopReminderAlarm
                 )
             }
         }
@@ -578,7 +574,7 @@ fun LedgerSuiteShell(
 @Composable
 private fun LedgerAlertBannerCard(
     banner: ActiveAlertBanner,
-    onDismiss: () -> Unit
+    onReadAndStop: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -588,31 +584,42 @@ private fun LedgerAlertBannerCard(
             .widthIn(max = 560.dp)
             .fillMaxWidth()
     ) {
-        Row(
+        Column(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(text = banner.emoji, fontSize = 24.sp)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = banner.title,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.secondary,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = banner.message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(text = banner.emoji, fontSize = 24.sp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = banner.title,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = banner.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
             }
-            IconButton(onClick = onDismiss) {
-                Icon(
-                    Icons.Default.Close,
-                    contentDescription = "Dismiss banner",
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer
-                )
+            androidx.compose.material3.Button(
+                onClick = onReadAndStop,
+                shape = RoundedCornerShape(12.dp),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.secondary,
+                    contentColor = MaterialTheme.colorScheme.onSecondary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .testTag("ledger_banner_read_stop_button")
+            ) {
+                Text("Read & Stop Alarm", fontWeight = FontWeight.Bold)
             }
         }
     }

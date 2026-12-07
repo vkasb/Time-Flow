@@ -35,24 +35,34 @@ class RoutineAlarmReceiver : BroadcastReceiver() {
                     }
 
                     RoutineAlarmScheduler.ACTION_BLOCK_ALARM -> {
-                        val dedupKey = intent.getStringExtra(RoutineAlarmScheduler.EXTRA_DEDUP_KEY)
-                            ?: "blk_${System.currentTimeMillis()}"
+                        val fallbackKey = "blk_${System.currentTimeMillis()}"
+                        val record = ActiveAlertStore.fromIntent(
+                            intent = intent,
+                            fallbackId = fallbackKey,
+                            isLedgerReminder = false
+                        )
                         val alertEngine = AlertEngine.getInstance(appContext)
-                        if (alertEngine.markAlertFiredIfNew(dedupKey)) {
-                            val serviceIntent = AlarmAudioService.createBlockAlarmIntent(appContext, intent)
-                            ContextCompat.startForegroundService(appContext, serviceIntent)
+                        if (!ActiveAlertStore.isAlertAcknowledged(appContext, record.alertId) &&
+                            alertEngine.markAlertFiredIfNew(record.alertId)
+                        ) {
+                            ActiveAlertStore.triggerAndPersistAlert(appContext, record)
                         } else {
                             RoutineAlarmScheduler.rescheduleAll(appContext)
                         }
                     }
 
                     RoutineAlarmScheduler.ACTION_LEDGER_REMINDER_ALARM -> {
-                        val dedupKey = intent.getStringExtra(RoutineAlarmScheduler.EXTRA_DEDUP_KEY)
-                            ?: "lrem_${System.currentTimeMillis()}"
+                        val fallbackKey = "lrem_${System.currentTimeMillis()}"
+                        val record = ActiveAlertStore.fromIntent(
+                            intent = intent,
+                            fallbackId = fallbackKey,
+                            isLedgerReminder = true
+                        )
                         val alertEngine = AlertEngine.getInstance(appContext)
-                        if (alertEngine.markAlertFiredIfNew(dedupKey)) {
-                            val serviceIntent = AlarmAudioService.createLedgerReminderIntent(appContext, intent)
-                            ContextCompat.startForegroundService(appContext, serviceIntent)
+                        if (!ActiveAlertStore.isAlertAcknowledged(appContext, record.alertId) &&
+                            alertEngine.markAlertFiredIfNew(record.alertId)
+                        ) {
+                            ActiveAlertStore.triggerAndPersistAlert(appContext, record)
                         } else {
                             RoutineAlarmScheduler.rescheduleAll(appContext)
                         }

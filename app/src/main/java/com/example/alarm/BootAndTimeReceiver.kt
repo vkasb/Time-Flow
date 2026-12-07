@@ -23,6 +23,7 @@ class BootAndTimeReceiver : BroadcastReceiver() {
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 try {
                     RoutineAlarmScheduler.rescheduleAll(appContext)
+                    ActiveAlertStore.restoreActiveAlertIfNeeded(appContext, launchScreen = true)
                 } finally {
                     pendingResult.finish()
                 }

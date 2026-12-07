@@ -70,6 +70,7 @@ import kotlinx.coroutines.delay
  */
 class AlarmActivity : ComponentActivity() {
 
+    private var alertId: String = ""
     private var alarmTitle: String = "Scheduled Block"
     private var alarmSubtitle: String = "Time to Start"
     private var alarmBody: String = ""
@@ -82,6 +83,10 @@ class AlarmActivity : ComponentActivity() {
         enableEdgeToEdge()
         configureLockScreenWindow()
         readExtras(intent)
+        if (alertId.isNotBlank() && ActiveAlertStore.isAlertAcknowledged(applicationContext, alertId)) {
+            finish()
+            return
+        }
         renderAlarmContent()
     }
 
@@ -89,10 +94,15 @@ class AlarmActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         readExtras(intent)
+        if (alertId.isNotBlank() && ActiveAlertStore.isAlertAcknowledged(applicationContext, alertId)) {
+            finish()
+            return
+        }
         renderAlarmContent()
     }
 
     private fun readExtras(src: Intent?) {
+        alertId = src?.getStringExtra(EXTRA_ALERT_ID).orEmpty()
         alarmTitle = src?.getStringExtra(EXTRA_ALARM_TITLE).orEmpty().ifBlank { "Scheduled Block" }
         alarmSubtitle = src?.getStringExtra(EXTRA_ALARM_SUBTITLE).orEmpty().ifBlank { "Time to Start" }
         alarmBody = src?.getStringExtra(EXTRA_ALARM_BODY).orEmpty()
@@ -146,12 +156,17 @@ class AlarmActivity : ComponentActivity() {
     }
 
     private fun stopAlarmAndClose() {
-        startService(AlarmAudioService.createStopIntent(applicationContext))
+        ActiveAlertStore.acknowledgeAlert(applicationContext, alertId)
+        try {
+            startService(AlarmAudioService.createReadAndStopIntent(applicationContext, alertId))
+        } catch (_: Exception) {
+        }
         AlertEngine.getInstance(applicationContext).stopActivePlayback()
         finish()
     }
 
     private fun snoozeAndClose(minutes: Int) {
+        ActiveAlertStore.acknowledgeAlert(applicationContext, alertId)
         RoutineAlarmScheduler.scheduleSnooze(
             context = applicationContext,
             title = alarmTitle,
@@ -161,12 +176,16 @@ class AlarmActivity : ComponentActivity() {
             customBody = alarmBody.ifBlank { null },
             minutes = minutes
         )
-        startService(AlarmAudioService.createStopIntent(applicationContext))
+        try {
+            startService(AlarmAudioService.createReadAndStopIntent(applicationContext, alertId))
+        } catch (_: Exception) {
+        }
         AlertEngine.getInstance(applicationContext).stopActivePlayback()
         finish()
     }
 
     companion object {
+        const val EXTRA_ALERT_ID = "extra_alarm_screen_alert_id"
         const val EXTRA_ALARM_TITLE = "extra_alarm_screen_title"
         const val EXTRA_ALARM_SUBTITLE = "extra_alarm_screen_subtitle"
         const val EXTRA_ALARM_BODY = "extra_alarm_screen_body"
@@ -175,6 +194,7 @@ class AlarmActivity : ComponentActivity() {
 
         fun createIntent(
             context: Context,
+            alertId: String = "",
             title: String,
             subtitle: String,
             body: String,
@@ -186,6 +206,7 @@ class AlarmActivity : ComponentActivity() {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(EXTRA_ALERT_ID, alertId)
                 putExtra(EXTRA_ALARM_TITLE, title)
                 putExtra(EXTRA_ALARM_SUBTITLE, subtitle)
                 putExtra(EXTRA_ALARM_BODY, body)
@@ -206,7 +227,8 @@ private fun AlarmFullScreenView(
     onStop: () -> Unit,
     onSnoozeFiveMin: () -> Unit
 ) {
-    BackHandler { onStop() }
+    // Require explicit "Read & Stop Alarm" or "Snooze" tap; block accidental back dismissal
+    BackHandler(enabled = true) {}
 
     var currentTimeText by remember {
         mutableStateOf(DateTimeUtils.formatMinutesOfDay(DateTimeUtils.currentMinutesOfDay(), use24h = false))
@@ -343,7 +365,7 @@ private fun AlarmFullScreenView(
                     Icon(Icons.Default.AlarmOff, contentDescription = null, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        text = "STOP ALARM",
+                        text = "Read & Stop Alarm",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )

@@ -134,8 +134,9 @@ fun MonthlyAlertCalendarDialog(
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            tonalElevation = 0.dp,
+            shadowElevation = 6.dp,
             modifier = Modifier
                 .widthIn(max = 540.dp)
                 .fillMaxWidth()

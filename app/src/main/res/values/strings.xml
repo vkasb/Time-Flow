@@ -99,4 +99,8 @@
 
     <!-- Widget -->
     <string name="widget_description">Live view of your current and next Cadence routine block</string>
+
+    <!-- Privacy & Data Safety -->
+    <string name="privacy_section_title">Privacy &amp; Data Safety</string>
+    <string name="privacy_policy_title">Privacy Policy</string>
 </resources>

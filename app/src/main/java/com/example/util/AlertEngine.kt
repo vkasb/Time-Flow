@@ -141,6 +141,7 @@ class AlertEngine(private val context: Context) {
 
     companion object {
         const val CHANNEL_ID = "cadence_routine_alerts_v2"
+        const val ALARM_FG_CHANNEL_ID = "cadence_alarm_foreground_v3"
         private const val SAMPLE_RATE = 44100
 
         @Volatile
@@ -352,6 +353,20 @@ class AlertEngine(private val context: Context) {
                 setSound(null, null)
             }
             manager?.createNotificationChannel(channel)
+
+            val fgChannel = NotificationChannel(
+                ALARM_FG_CHANNEL_ID,
+                "Active Ringing Alarms",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Persistent high-importance alarm notification while alarm sound and vibration are active"
+                enableVibration(false)
+                enableLights(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setBypassDnd(true)
+                setSound(null, null)
+            }
+            manager?.createNotificationChannel(fgChannel)
         }
     }
 
@@ -1070,6 +1085,199 @@ class AlertEngine(private val context: Context) {
         }
     }
 
+    private fun synthesizeTonePcm(
+        tone: AlertTone,
+        isPreAlarm: Boolean,
+        tailSec: Double = 0.50
+    ): ShortArray {
+        val (notesHz, noteSpacingSec, decayRate) = when (tone) {
+            AlertTone.MARIMBA_CHIME -> Triple(
+                if (isPreAlarm) listOf(392.0, 523.25) else listOf(523.25, 659.25, 783.99, 1046.5),
+                0.18,
+                4.8
+            )
+            AlertTone.TEMPLE_BELL -> Triple(
+                if (isPreAlarm) listOf(432.0) else listOf(432.0, 648.0),
+                0.30,
+                2.6
+            )
+            AlertTone.CRYSTAL_DROP -> Triple(
+                if (isPreAlarm) listOf(783.99, 1046.5) else listOf(880.0, 1174.66, 1318.51),
+                0.16,
+                5.5
+            )
+            AlertTone.GENTLE_RISE -> Triple(
+                if (isPreAlarm) listOf(349.23, 440.0) else listOf(349.23, 440.0, 523.25, 698.46),
+                0.19,
+                4.2
+            )
+            AlertTone.FOCUS_PULSE -> Triple(
+                if (isPreAlarm) listOf(587.33, 587.33) else listOf(587.33, 880.0, 587.33),
+                0.16,
+                6.5
+            )
+        }
+
+        val totalDurationSec = notesHz.size * noteSpacingSec + tailSec
+        val totalSamples = (SAMPLE_RATE * totalDurationSec).toInt()
+        val buffer = ShortArray(totalSamples)
+
+        notesHz.forEachIndexed { idx, freq ->
+            val startSample = (idx * noteSpacingSec * SAMPLE_RATE).toInt()
+            val decaySamples = (0.85 * SAMPLE_RATE).toInt()
+            for (i in 0 until decaySamples) {
+                val pos = startSample + i
+                if (pos >= totalSamples) break
+                val t = i.toDouble() / SAMPLE_RATE
+                val attack = (t / 0.012).coerceAtMost(1.0)
+                val envelope = attack * exp(-decayRate * t)
+                val wave = when (tone) {
+                    AlertTone.TEMPLE_BELL ->
+                        sin(2.0 * PI * freq * t) * 0.65 +
+                            sin(2.0 * PI * (freq * 2.01) * t) * 0.25 +
+                            sin(2.0 * PI * (freq * 3.0) * t) * 0.10
+                    else ->
+                        sin(2.0 * PI * freq * t) * 0.72 +
+                            sin(2.0 * PI * (freq * 2.0) * t) * 0.22 +
+                            sin(2.0 * PI * (freq * 3.0) * t) * 0.06
+                }
+                val sampleVal = (buffer[pos] + (wave * envelope * 24000.0).toInt())
+                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                buffer[pos] = sampleVal.toShort()
+            }
+        }
+        return buffer
+    }
+
+    /**
+     * Produces a cached PCM WAV file for a built-in chime so MediaPlayer can loop it reliably.
+     */
+    fun ensureBuiltInToneWavFile(tone: AlertTone, isPreAlarm: Boolean): java.io.File? {
+        return try {
+            val suffix = if (isPreAlarm) "pre" else "full"
+            val outFile = java.io.File(context.cacheDir, "cadence_tone_${tone.id}_$suffix.wav")
+            if (outFile.exists() && outFile.length() > 44L) {
+                return outFile
+            }
+            val pcm = synthesizeTonePcm(tone, isPreAlarm, tailSec = 1.15)
+            val byteDataLen = pcm.size * 2
+            val totalDataLen = byteDataLen + 36
+            java.io.FileOutputStream(outFile).use { fos ->
+                val header = ByteArray(44)
+                header[0] = 'R'.code.toByte(); header[1] = 'I'.code.toByte()
+                header[2] = 'F'.code.toByte(); header[3] = 'F'.code.toByte()
+                header[4] = (totalDataLen and 0xff).toByte()
+                header[5] = ((totalDataLen shr 8) and 0xff).toByte()
+                header[6] = ((totalDataLen shr 16) and 0xff).toByte()
+                header[7] = ((totalDataLen shr 24) and 0xff).toByte()
+                header[8] = 'W'.code.toByte(); header[9] = 'A'.code.toByte()
+                header[10] = 'V'.code.toByte(); header[11] = 'E'.code.toByte()
+                header[12] = 'f'.code.toByte(); header[13] = 'm'.code.toByte()
+                header[14] = 't'.code.toByte(); header[15] = ' '.code.toByte()
+                header[16] = 16; header[17] = 0; header[18] = 0; header[19] = 0
+                header[20] = 1; header[21] = 0 // PCM
+                header[22] = 1; header[23] = 0 // Mono
+                header[24] = (SAMPLE_RATE and 0xff).toByte()
+                header[25] = ((SAMPLE_RATE shr 8) and 0xff).toByte()
+                header[26] = ((SAMPLE_RATE shr 16) and 0xff).toByte()
+                header[27] = ((SAMPLE_RATE shr 24) and 0xff).toByte()
+                val byteRate = SAMPLE_RATE * 2
+                header[28] = (byteRate and 0xff).toByte()
+                header[29] = ((byteRate shr 8) and 0xff).toByte()
+                header[30] = ((byteRate shr 16) and 0xff).toByte()
+                header[31] = ((byteRate shr 24) and 0xff).toByte()
+                header[32] = 2; header[33] = 0 // Block align
+                header[34] = 16; header[35] = 0 // Bits per sample
+                header[36] = 'd'.code.toByte(); header[37] = 'a'.code.toByte()
+                header[38] = 't'.code.toByte(); header[39] = 'a'.code.toByte()
+                header[40] = (byteDataLen and 0xff).toByte()
+                header[41] = ((byteDataLen shr 8) and 0xff).toByte()
+                header[42] = ((byteDataLen shr 16) and 0xff).toByte()
+                header[43] = ((byteDataLen shr 24) and 0xff).toByte()
+                fos.write(header)
+
+                val pcmBytes = ByteArray(byteDataLen)
+                for (i in pcm.indices) {
+                    val sample = pcm[i].toInt()
+                    pcmBytes[i * 2] = (sample and 0xff).toByte()
+                    pcmBytes[i * 2 + 1] = ((sample shr 8) and 0xff).toByte()
+                }
+                fos.write(pcmBytes)
+            }
+            outFile
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun speakForAlarmService(
+        text: String,
+        language: VoiceLanguage,
+        preferredVoiceName: String? = null,
+        onComplete: () -> Unit
+    ) {
+        scope.launch {
+            var called = false
+            fun finishOnce() {
+                if (!called) {
+                    called = true
+                    onComplete()
+                }
+            }
+            try {
+                var waited = 0L
+                while (!isTtsReady && waited < 3500L) {
+                    delay(120L)
+                    waited += 120L
+                }
+                val engine = tts
+                if (engine == null || !isTtsReady) {
+                    finishOnce()
+                    return@launch
+                }
+                val utteranceId = "cadence_svc_utter_${System.currentTimeMillis()}"
+                engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(id: String?) = Unit
+                    override fun onDone(id: String?) {
+                        if (id == utteranceId) finishOnce()
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(id: String?) {
+                        if (id == utteranceId) finishOnce()
+                    }
+                })
+                selectBestHumanVoice(engine, language, preferredVoiceName)
+                engine.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                engine.setPitch(1.02f)
+                engine.setSpeechRate(0.92f)
+                val ttsParams = Bundle().apply {
+                    putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_ALARM)
+                }
+                val res = engine.speak(text, TextToSpeech.QUEUE_FLUSH, ttsParams, utteranceId)
+                if (res != TextToSpeech.SUCCESS) {
+                    finishOnce()
+                    return@launch
+                }
+                delay(12_000L)
+                finishOnce()
+            } catch (_: Exception) {
+                finishOnce()
+            }
+        }
+    }
+
+    fun stopTtsOnly() {
+        try {
+            tts?.stop()
+        } catch (_: Exception) {
+        }
+    }
+
     private suspend fun playToneInternal(
         tone: AlertTone,
         isPreAlarm: Boolean,
@@ -1080,63 +1288,7 @@ class AlertEngine(private val context: Context) {
         var track: AudioTrack? = null
         var playedAudioTrack = false
         try {
-            val (notesHz, noteSpacingSec, decayRate) = when (tone) {
-                AlertTone.MARIMBA_CHIME -> Triple(
-                    if (isPreAlarm) listOf(392.0, 523.25) else listOf(523.25, 659.25, 783.99, 1046.5),
-                    0.18,
-                    4.8
-                )
-                AlertTone.TEMPLE_BELL -> Triple(
-                    if (isPreAlarm) listOf(432.0) else listOf(432.0, 648.0),
-                    0.30,
-                    2.6
-                )
-                AlertTone.CRYSTAL_DROP -> Triple(
-                    if (isPreAlarm) listOf(783.99, 1046.5) else listOf(880.0, 1174.66, 1318.51),
-                    0.16,
-                    5.5
-                )
-                AlertTone.GENTLE_RISE -> Triple(
-                    if (isPreAlarm) listOf(349.23, 440.0) else listOf(349.23, 440.0, 523.25, 698.46),
-                    0.19,
-                    4.2
-                )
-                AlertTone.FOCUS_PULSE -> Triple(
-                    if (isPreAlarm) listOf(587.33, 587.33) else listOf(587.33, 880.0, 587.33),
-                    0.16,
-                    6.5
-                )
-            }
-
-            val tailSec = 0.50
-            val totalDurationSec = notesHz.size * noteSpacingSec + tailSec
-            val totalSamples = (SAMPLE_RATE * totalDurationSec).toInt()
-            val buffer = ShortArray(totalSamples)
-
-            notesHz.forEachIndexed { idx, freq ->
-                val startSample = (idx * noteSpacingSec * SAMPLE_RATE).toInt()
-                val decaySamples = (0.85 * SAMPLE_RATE).toInt()
-                for (i in 0 until decaySamples) {
-                    val pos = startSample + i
-                    if (pos >= totalSamples) break
-                    val t = i.toDouble() / SAMPLE_RATE
-                    val attack = (t / 0.012).coerceAtMost(1.0)
-                    val envelope = attack * exp(-decayRate * t)
-                    val wave = when (tone) {
-                        AlertTone.TEMPLE_BELL ->
-                            sin(2.0 * PI * freq * t) * 0.65 +
-                                sin(2.0 * PI * (freq * 2.01) * t) * 0.25 +
-                                sin(2.0 * PI * (freq * 3.0) * t) * 0.10
-                        else ->
-                            sin(2.0 * PI * freq * t) * 0.72 +
-                                sin(2.0 * PI * (freq * 2.0) * t) * 0.22 +
-                                sin(2.0 * PI * (freq * 3.0) * t) * 0.06
-                    }
-                    val sampleVal = (buffer[pos] + (wave * envelope * 24000.0).toInt())
-                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-                    buffer[pos] = sampleVal.toShort()
-                }
-            }
+            val buffer = synthesizeTonePcm(tone, isPreAlarm, tailSec = 0.50)
 
             val attrs = AudioAttributes.Builder()
                 .setUsage(streamSpec.usage)
@@ -1241,7 +1393,8 @@ class AlertEngine(private val context: Context) {
         notificationId: Int,
         isAlarm: Boolean = true,
         includeStopAction: Boolean = false,
-        fullScreenTargetIntent: PendingIntent? = null
+        fullScreenTargetIntent: PendingIntent? = null,
+        alertId: String = ""
     ): Notification {
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -1253,8 +1406,9 @@ class AlertEngine(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val resolvedFullScreen = fullScreenTargetIntent ?: openPendingIntent
+        val targetChannel = if (isAlarm && includeStopAction) ALARM_FG_CHANNEL_ID else CHANNEL_ID
 
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, targetChannel)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(title)
             .setContentText(body)
@@ -1264,21 +1418,23 @@ class AlertEngine(private val context: Context) {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setDefaults(NotificationCompat.DEFAULT_LIGHTS)
             .setContentIntent(resolvedFullScreen)
-            .setAutoCancel(true)
+            .setOngoing(includeStopAction)
+            .setAutoCancel(!includeStopAction)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 
         if (isAlarm) {
             builder.setFullScreenIntent(resolvedFullScreen, true)
         }
 
         if (includeStopAction) {
-            val stopIntent = AlarmAudioService.createStopIntent(context)
+            val stopIntent = AlarmAudioService.createReadAndStopIntent(context, alertId)
             val stopPendingIntent = PendingIntent.getService(
                 context,
                 notificationId + 777,
                 stopIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            builder.addAction(0, "Stop Alarm", stopPendingIntent)
+            builder.addAction(0, "Read & Stop Alarm", stopPendingIntent)
         }
 
         return builder.build()

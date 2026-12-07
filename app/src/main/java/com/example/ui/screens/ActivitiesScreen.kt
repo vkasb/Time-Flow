@@ -26,19 +26,25 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,6 +66,9 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.CuratedEmojis
 import com.example.data.TagEntity
+import com.example.ui.components.CadenceScreenTopBar
+import com.example.ui.components.CadenceTopActionButton
+import com.example.ui.components.EmptyStateShowcaseCard
 import com.example.ui.theme.CuratedColorHexes
 import com.example.ui.theme.parseHexColor
 import com.example.viewmodel.CadenceUiState
@@ -87,69 +96,50 @@ fun ActivitiesScreen(
         else uiState.tags.filter { it.name.lowercase().contains(q) }
     }
 
+    val blockCountByTag = remember(uiState.allBlocks) {
+        uiState.allBlocks.groupingBy { it.tagId }.eachCount()
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Header matching Reference Screenshot 2
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Activities",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
+        CadenceScreenTopBar(
+            title = "Activities",
+            subtitle = "${uiState.tags.size} categories · Tap to edit, ▶ to schedule",
+            actions = {
+                CadenceTopActionButton(
+                    icon = if (searchOpen) Icons.Default.Close else Icons.Default.Search,
+                    contentDescription = "Search activities",
                     onClick = {
                         searchOpen = !searchOpen
                         if (!searchOpen) searchQuery = ""
                     },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("activities_search_button")
-                ) {
-                    Icon(
-                        imageVector = if (searchOpen) Icons.Default.Close else Icons.Default.Search,
-                        contentDescription = "Search activities",
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
-                }
+                    tint = if (searchOpen) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
+                    containerColor = if (searchOpen) {
+                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    modifier = Modifier.testTag("activities_search_button")
+                )
 
-                IconButton(
+                CadenceTopActionButton(
+                    icon = Icons.Default.AccountBalanceWallet,
+                    contentDescription = "Open Hisab Book",
                     onClick = onOpenLedger,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("activities_open_ledger_button")
-                ) {
-                    Icon(
-                        Icons.Default.AccountBalanceWallet,
-                        contentDescription = "Open Hisab Book",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("activities_open_ledger_button")
+                )
 
                 Box {
-                    IconButton(
+                    CadenceTopActionButton(
+                        icon = Icons.Default.MoreVert,
+                        contentDescription = "More options",
                         onClick = { overflowExpanded = true },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("activities_overflow_button")
-                    ) {
-                        Icon(
-                            Icons.Default.MoreVert,
-                            contentDescription = "More options",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                        modifier = Modifier.testTag("activities_overflow_button")
+                    )
                     DropdownMenu(
                         expanded = overflowExpanded,
                         onDismissRequest = { overflowExpanded = false }
@@ -173,7 +163,7 @@ fun ActivitiesScreen(
                     }
                 }
             }
-        }
+        )
 
         AnimatedVisibility(visible = searchOpen) {
             OutlinedTextField(
@@ -189,78 +179,120 @@ fun ActivitiesScreen(
                         }
                     }
                 },
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    unfocusedBorderColor = Color.Transparent
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
                     .testTag("activities_search_input")
             )
         }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 18.dp, end = 14.dp, top = 10.dp, bottom = 104.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 104.dp),
+            verticalArrangement = Arrangement.spacedBy(11.dp)
         ) {
-            items(filteredTags, key = { it.id }) { tag ->
-                val pillColor = parseHexColor(tag.colorHex, MaterialTheme.colorScheme.primary)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("activity_row_${tag.id}"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Colored Activity Pill matching Screenshot 2
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = pillColor,
-                        shadowElevation = 1.dp,
+            if (filteredTags.isEmpty()) {
+                item(key = "activities_empty") {
+                    EmptyStateShowcaseCard(
+                        icon = Icons.Default.LocalOffer,
+                        title = "No Matching Activities",
+                        description = "Try clearing your search or tap + to add a new activity category."
+                    )
+                }
+            } else {
+                items(filteredTags, key = { it.id }) { tag ->
+                    val pillColor = parseHexColor(tag.colorHex, MaterialTheme.colorScheme.primary)
+                    val usageCount = blockCountByTag[tag.id] ?: 0
+                    ElevatedCard(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.elevatedCardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+                        ),
+                        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
                         modifier = Modifier
-                            .weight(1f, fill = false)
-                            .clip(RoundedCornerShape(50))
-                            .clickable { editingTag = tag }
-                            .testTag("activity_pill_${tag.id}")
+                            .fillMaxWidth()
+                            .testTag("activity_row_${tag.id}")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.22f)),
-                                contentAlignment = Alignment.Center
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(text = tag.emoji, fontSize = 15.sp)
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = pillColor,
+                                    shadowElevation = 1.dp,
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable { editingTag = tag }
+                                        .testTag("activity_pill_${tag.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(26.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.White.copy(alpha = 0.22f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(text = tag.emoji, fontSize = 15.sp)
+                                        }
+                                        Text(
+                                            text = tag.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = if (usageCount > 0) "$usageCount blocks" else "Edit",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
                             }
-                            Text(
-                                text = tag.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+
+                            Spacer(Modifier.width(10.dp))
+
+                            FilledTonalIconButton(
+                                onClick = { onStartBlockForTag(tag) },
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = pillColor.copy(alpha = 0.14f),
+                                    contentColor = pillColor
+                                ),
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .testTag("activity_play_${tag.id}")
+                            ) {
+                                Icon(
+                                    Icons.Default.PlayArrow,
+                                    contentDescription = "Schedule or start ${tag.name}",
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
                         }
-                    }
-
-                    Spacer(Modifier.width(12.dp))
-
-                    IconButton(
-                        onClick = { onStartBlockForTag(tag) },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("activity_play_${tag.id}")
-                    ) {
-                        Icon(
-                            Icons.Default.PlayArrow,
-                            contentDescription = "Schedule or start ${tag.name}",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(26.dp)
-                        )
                     }
                 }
             }
