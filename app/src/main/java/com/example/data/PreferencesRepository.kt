@@ -36,7 +36,9 @@ data class UserPreferences(
     val hasSeededDefaults: Boolean = false,
     val mutedDateKey: String = "",
     val ledgerLockEnabled: Boolean = false,
-    val ledgerPinHash: String = ""
+    val ledgerPinHash: String = "",
+    val speakTimeAfterAlert: Boolean = false,
+    val defaultVoiceMessage: String = ""
 ) {
     fun isDateMuted(dateKey: String): Boolean = mutedDateKey.isNotBlank() && mutedDateKey == dateKey
 }
@@ -62,6 +64,8 @@ class PreferencesRepository(private val context: Context) {
         val MUTED_DATE_KEY = stringPreferencesKey("muted_date_key")
         val LEDGER_LOCK_ENABLED = booleanPreferencesKey("ledger_lock_enabled")
         val LEDGER_PIN_HASH = stringPreferencesKey("ledger_pin_hash")
+        val SPEAK_TIME_AFTER_ALERT = booleanPreferencesKey("speak_time_after_alert")
+        val DEFAULT_VOICE_MESSAGE = stringPreferencesKey("default_voice_message")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.cadenceDataStore.data.map { prefs ->
@@ -85,6 +89,8 @@ class PreferencesRepository(private val context: Context) {
         val mutedDateKey = prefs[Keys.MUTED_DATE_KEY] ?: ""
         val ledgerLockEnabled = prefs[Keys.LEDGER_LOCK_ENABLED] ?: false
         val ledgerPinHash = prefs[Keys.LEDGER_PIN_HASH] ?: ""
+        val speakTimeAfterAlert = prefs[Keys.SPEAK_TIME_AFTER_ALERT] ?: false
+        val defaultVoiceMessage = prefs[Keys.DEFAULT_VOICE_MESSAGE] ?: ""
         UserPreferences(
             themeMode = themeMode,
             voiceLanguage = voiceLang,
@@ -103,7 +109,9 @@ class PreferencesRepository(private val context: Context) {
             hasSeededDefaults = seeded,
             mutedDateKey = mutedDateKey,
             ledgerLockEnabled = ledgerLockEnabled && ledgerPinHash.isNotBlank(),
-            ledgerPinHash = ledgerPinHash
+            ledgerPinHash = ledgerPinHash,
+            speakTimeAfterAlert = speakTimeAfterAlert,
+            defaultVoiceMessage = defaultVoiceMessage
         )
     }
 
@@ -171,6 +179,14 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setPreferredVoiceName(voiceName: String) {
         context.cadenceDataStore.edit { it[Keys.PREFERRED_VOICE_NAME] = voiceName }
+    }
+
+    suspend fun setSpeakTimeAfterAlert(enabled: Boolean) {
+        context.cadenceDataStore.edit { it[Keys.SPEAK_TIME_AFTER_ALERT] = enabled }
+    }
+
+    suspend fun setDefaultVoiceMessage(message: String) {
+        context.cadenceDataStore.edit { it[Keys.DEFAULT_VOICE_MESSAGE] = message }
     }
 
     suspend fun setUse24HourFormat(use24h: Boolean) {

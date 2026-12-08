@@ -279,13 +279,26 @@ class AlarmAudioService : Service() {
                     prefs.voiceAlertEnabled && record.voiceEnabled
                 }
                 if (voiceAllowed) {
-                    val spokenText = record.customSpoken.takeIf { it.isNotBlank() }
-                        ?: alertEngine.buildAnnouncementText(
+                    val spokenText = if (record.isLedgerReminder) {
+                        val baseSpoken = record.customSpoken.takeIf { it.isNotBlank() } ?: record.title
+                        alertEngine.appendTimeIfEnabled(
+                            baseText = baseSpoken,
+                            language = prefs.voiceLanguage,
+                            speakTimeAfterAlert = prefs.speakTimeAfterAlert,
+                            use24HourFormat = prefs.use24HourFormat
+                        )
+                    } else {
+                        alertEngine.resolveBlockAnnouncementText(
                             title = record.title,
                             isPreAlarm = record.isPreAlarm,
                             preAlarmMinutes = record.preAlarmMinutes,
-                            language = prefs.voiceLanguage
+                            language = prefs.voiceLanguage,
+                            blockCustomVoiceMessage = record.customVoiceMessage,
+                            globalDefaultVoiceMessage = prefs.defaultVoiceMessage,
+                            speakTimeAfterAlert = prefs.speakTimeAfterAlert,
+                            use24HourFormat = prefs.use24HourFormat
                         )
+                    }
                     ttsSpeaking = true
                     updatePlayerVolume()
                     alertEngine.speakForAlarmService(

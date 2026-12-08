@@ -141,6 +141,7 @@ fun BlockEditorSheet(
     var alertVoice by remember { mutableStateOf(initialBlock?.alertVoice ?: true) }
     var customToneUri by remember { mutableStateOf(initialBlock?.customToneUri ?: "") }
     var customToneTitle by remember { mutableStateOf(initialBlock?.customToneTitle ?: "") }
+    var customVoiceMessage by remember { mutableStateOf(initialBlock?.customVoiceMessage ?: "") }
 
     val context = LocalContext.current
     val tonePickerLauncher = rememberLauncherForActivityResult(
@@ -657,6 +658,30 @@ fun BlockEditorSheet(
                             }
                         }
                     }
+
+                    if (alertVoice) {
+                        OutlinedTextField(
+                            value = customVoiceMessage,
+                            onValueChange = { customVoiceMessage = it },
+                            label = { Text("Custom Voice Message (Optional)") },
+                            placeholder = { Text("Leave empty to use Settings default") },
+                            supportingText = {
+                                Text("Overrides default voice message for this block. Type {title} to insert block name.")
+                            },
+                            trailingIcon = if (customVoiceMessage.isNotBlank()) {
+                                {
+                                    IconButton(onClick = { customVoiceMessage = "" }) {
+                                        Icon(Icons.Default.Close, contentDescription = "Clear custom voice message")
+                                    }
+                                }
+                            } else null,
+                            minLines = 2,
+                            maxLines = 3,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("block_custom_voice_message_input")
+                        )
+                    }
                 }
             }
 
@@ -730,6 +755,7 @@ fun BlockEditorSheet(
                             alertVoice = alertVoice,
                             customToneUri = customToneUri,
                             customToneTitle = customToneTitle,
+                            customVoiceMessage = customVoiceMessage.trim(),
                             sourceTemplateId = initialBlock?.sourceTemplateId,
                             createdAt = initialBlock?.createdAt ?: System.currentTimeMillis()
                         )

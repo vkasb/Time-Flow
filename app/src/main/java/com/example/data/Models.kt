@@ -64,7 +64,8 @@ data class TimeBlockEntity(
     val customToneUri: String = "",
     val customToneTitle: String = "",
     val sourceTemplateId: String? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val customVoiceMessage: String = ""
 ) {
     val durationMinutes: Int
         get() = (endMinutes - startMinutes).coerceAtLeast(1)
@@ -118,7 +119,8 @@ data class TemplateBlockDto(
     val alertNotification: Boolean = true,
     val alertVoice: Boolean = true,
     val customToneUri: String = "",
-    val customToneTitle: String = ""
+    val customToneTitle: String = "",
+    val customVoiceMessage: String = ""
 ) {
     fun isEmptyTime(): Boolean = tagId == EMPTY_TIME_TAG_ID
 
@@ -222,7 +224,8 @@ data class BackupBlockDto(
     val customToneUri: String = "",
     val customToneTitle: String = "",
     val sourceTemplateId: String? = null,
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    val customVoiceMessage: String = ""
 )
 
 @JsonClass(generateAdapter = true)
@@ -250,7 +253,9 @@ data class BackupPreferencesDto(
     val selectedTone: String = "MARIMBA_CHIME",
     val globalPreAlarmMinutes: Int = 5,
     val enforceGlobalPreAlarm: Boolean = true,
-    val use24HourFormat: Boolean = false
+    val use24HourFormat: Boolean = false,
+    val speakTimeAfterAlert: Boolean = false,
+    val defaultVoiceMessage: String = ""
 )
 
 @JsonClass(generateAdapter = true)

@@ -25,7 +25,8 @@ data class ActiveAlertRecord(
     val customSpoken: String,
     val isSnooze: Boolean,
     val triggeredAtMillis: Long,
-    val acknowledged: Boolean
+    val acknowledged: Boolean,
+    val customVoiceMessage: String = ""
 )
 
 /**
@@ -55,6 +56,7 @@ object ActiveAlertStore {
     private const val KEY_IS_SNOOZE = "active_is_snooze"
     private const val KEY_TRIGGERED_AT = "active_triggered_at"
     private const val KEY_ACKNOWLEDGED = "active_acknowledged"
+    private const val KEY_CUSTOM_VOICE_MSG = "active_custom_voice_message"
     private const val KEY_ACK_IDS = "acknowledged_alert_ids"
 
     private const val MAX_ACK_HISTORY = 60
@@ -87,6 +89,7 @@ object ActiveAlertStore {
                 .putBoolean(KEY_IS_SNOOZE, unackRecord.isSnooze)
                 .putLong(KEY_TRIGGERED_AT, unackRecord.triggeredAtMillis)
                 .putBoolean(KEY_ACKNOWLEDGED, false)
+                .putString(KEY_CUSTOM_VOICE_MSG, unackRecord.customVoiceMessage)
                 .commit()
             _activeAlertFlow.value = unackRecord
         }
@@ -126,7 +129,8 @@ object ActiveAlertStore {
                 customSpoken = prefs.getString(KEY_CUSTOM_SPOKEN, "").orEmpty(),
                 isSnooze = prefs.getBoolean(KEY_IS_SNOOZE, false),
                 triggeredAtMillis = prefs.getLong(KEY_TRIGGERED_AT, System.currentTimeMillis()),
-                acknowledged = false
+                acknowledged = false,
+                customVoiceMessage = prefs.getString(KEY_CUSTOM_VOICE_MSG, "").orEmpty()
             )
             _activeAlertFlow.value = record
             return record
@@ -197,6 +201,7 @@ object ActiveAlertStore {
         val notificationEnabled = intent.getBooleanExtra(RoutineAlarmScheduler.EXTRA_NOTIFICATION, true)
         val voiceEnabled = intent.getBooleanExtra(RoutineAlarmScheduler.EXTRA_VOICE, true)
         val customSpoken = intent.getStringExtra(RoutineAlarmScheduler.EXTRA_CUSTOM_SPOKEN).orEmpty()
+        val customVoiceMessage = intent.getStringExtra(RoutineAlarmScheduler.EXTRA_CUSTOM_VOICE_MESSAGE).orEmpty()
 
         return ActiveAlertRecord(
             alertId = alertId,
@@ -216,7 +221,8 @@ object ActiveAlertStore {
             customSpoken = customSpoken,
             isSnooze = isSnooze,
             triggeredAtMillis = System.currentTimeMillis(),
-            acknowledged = false
+            acknowledged = false,
+            customVoiceMessage = customVoiceMessage
         )
     }
 
@@ -237,6 +243,7 @@ object ActiveAlertStore {
             putExtra(RoutineAlarmScheduler.EXTRA_PRE_ALARM_MINUTES, record.preAlarmMinutes)
             putExtra(RoutineAlarmScheduler.EXTRA_CUSTOM_BODY, record.body)
             putExtra(RoutineAlarmScheduler.EXTRA_CUSTOM_SPOKEN, record.customSpoken)
+            putExtra(RoutineAlarmScheduler.EXTRA_CUSTOM_VOICE_MESSAGE, record.customVoiceMessage)
             putExtra(RoutineAlarmScheduler.EXTRA_SOUND, record.soundEnabled)
             putExtra(RoutineAlarmScheduler.EXTRA_VIBRATE, record.vibrateEnabled)
             putExtra(RoutineAlarmScheduler.EXTRA_NOTIFICATION, record.notificationEnabled)

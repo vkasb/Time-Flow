@@ -618,6 +618,8 @@ fun CadenceApp(
                                         onSetPreAlarmEnabled = viewModel::setPreAlarmEnabled,
                                         onSetChimeEnabled = viewModel::setChimeEnabled,
                                         onSetVoiceAlertEnabled = viewModel::setVoiceAlertEnabled,
+                                        onSetSpeakTimeAfterAlert = viewModel::setSpeakTimeAfterAlert,
+                                        onSetDefaultVoiceMessage = viewModel::setDefaultVoiceMessage,
                                         onSetSystemRingtoneEnabled = viewModel::setSystemRingtoneEnabled,
                                         onSetSystemRingtoneUri = viewModel::setSystemRingtone,
                                         onStopAudioPlayback = viewModel::stopAudioPlayback,

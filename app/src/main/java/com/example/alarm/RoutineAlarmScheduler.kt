@@ -42,6 +42,7 @@ object RoutineAlarmScheduler {
     const val EXTRA_CUSTOM_TONE_URI = "extra_custom_tone_uri"
     const val EXTRA_EMOJI = "extra_emoji"
     const val EXTRA_IS_SNOOZE = "extra_is_snooze"
+    const val EXTRA_CUSTOM_VOICE_MESSAGE = "extra_custom_voice_message"
 
     private const val PREFS_NAME = "cadence_scheduled_alarms"
     private const val KEY_REQUEST_CODES = "request_codes"
@@ -154,6 +155,7 @@ object RoutineAlarmScheduler {
                                     putExtra(EXTRA_NOTIF_ID, reqCode)
                                     putExtra(EXTRA_CUSTOM_TONE_URI, block.customToneUri)
                                     putExtra(EXTRA_EMOJI, block.emoji)
+                                    putExtra(EXTRA_CUSTOM_VOICE_MESSAGE, block.customVoiceMessage)
                                 }
                                 candidates.add(PendingAlarmEntry(preTrigger, reqCode, intent))
                             }
@@ -183,6 +185,7 @@ object RoutineAlarmScheduler {
                                 putExtra(EXTRA_NOTIF_ID, reqCode)
                                 putExtra(EXTRA_CUSTOM_TONE_URI, block.customToneUri)
                                 putExtra(EXTRA_EMOJI, block.emoji)
+                                putExtra(EXTRA_CUSTOM_VOICE_MESSAGE, block.customVoiceMessage)
                             }
                             candidates.add(PendingAlarmEntry(startTrigger, reqCode, intent))
                         }

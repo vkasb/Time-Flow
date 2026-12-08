@@ -169,7 +169,8 @@ class CadenceRepository(
                         alertNotification = b.alertNotification,
                         alertVoice = b.alertVoice,
                         customToneUri = b.customToneUri,
-                        customToneTitle = b.customToneTitle
+                        customToneTitle = b.customToneTitle,
+                        customVoiceMessage = b.customVoiceMessage
                     )
                 }
         )
@@ -245,7 +246,8 @@ class CadenceRepository(
                     alertVoice = dto.alertVoice,
                     customToneUri = dto.customToneUri,
                     customToneTitle = dto.customToneTitle,
-                    sourceTemplateId = template.entity.id
+                    sourceTemplateId = template.entity.id,
+                    customVoiceMessage = dto.customVoiceMessage
                 )
             }
         dao.upsertBlocks(created)
@@ -285,7 +287,8 @@ class CadenceRepository(
                     alertVoice = dto.alertVoice,
                     customToneUri = dto.customToneUri,
                     customToneTitle = dto.customToneTitle,
-                    sourceTemplateId = template.entity.id
+                    sourceTemplateId = template.entity.id,
+                    customVoiceMessage = dto.customVoiceMessage
                 )
             }
         dao.upsertBlocks(created)
@@ -340,7 +343,8 @@ class CadenceRepository(
                         alertVoice = dto.alertVoice,
                         customToneUri = dto.customToneUri,
                         customToneTitle = dto.customToneTitle,
-                        sourceTemplateId = template.entity.id
+                        sourceTemplateId = template.entity.id,
+                        customVoiceMessage = dto.customVoiceMessage
                     )
                 )
             }
@@ -600,7 +604,8 @@ class CadenceRepository(
                     customToneUri = it.customToneUri,
                     customToneTitle = it.customToneTitle,
                     sourceTemplateId = it.sourceTemplateId,
-                    createdAt = it.createdAt
+                    createdAt = it.createdAt,
+                    customVoiceMessage = it.customVoiceMessage
                 )
             },
             completions = completions.map {
@@ -661,7 +666,9 @@ class CadenceRepository(
                 selectedTone = prefs.selectedTone.id,
                 globalPreAlarmMinutes = prefs.globalPreAlarmMinutes,
                 enforceGlobalPreAlarm = prefs.enforceGlobalPreAlarm,
-                use24HourFormat = prefs.use24HourFormat
+                use24HourFormat = prefs.use24HourFormat,
+                speakTimeAfterAlert = prefs.speakTimeAfterAlert,
+                defaultVoiceMessage = prefs.defaultVoiceMessage
             )
         )
         return backupAdapter.toJson(payload)
@@ -703,7 +710,8 @@ class CadenceRepository(
                     customToneUri = it.customToneUri,
                     customToneTitle = it.customToneTitle,
                     sourceTemplateId = it.sourceTemplateId,
-                    createdAt = it.createdAt
+                    createdAt = it.createdAt,
+                    customVoiceMessage = it.customVoiceMessage
                 )
             }
 
@@ -771,6 +779,8 @@ class CadenceRepository(
                 preferencesRepository.setGlobalPreAlarmMinutes(p.globalPreAlarmMinutes)
                 preferencesRepository.setEnforceGlobalPreAlarm(p.enforceGlobalPreAlarm)
                 preferencesRepository.setUse24HourFormat(p.use24HourFormat)
+                preferencesRepository.setSpeakTimeAfterAlert(p.speakTimeAfterAlert)
+                preferencesRepository.setDefaultVoiceMessage(p.defaultVoiceMessage)
             }
 
             Result.success("Restored ${blocks.size} blocks, ${templates.size} templates, ${payload.ledgerParties.size} ledgers.")

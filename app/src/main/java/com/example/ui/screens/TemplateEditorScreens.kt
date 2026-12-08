@@ -536,6 +536,7 @@ fun TemplateBlockEditorScreen(
     var alertVoice by remember { mutableStateOf(initialBlock?.alertVoice ?: true) }
     var customToneUri by remember { mutableStateOf(initialBlock?.customToneUri ?: "") }
     var customToneTitle by remember { mutableStateOf(initialBlock?.customToneTitle ?: "") }
+    var customVoiceMessage by remember { mutableStateOf(initialBlock?.customVoiceMessage ?: "") }
 
     val context = LocalContext.current
     val tonePickerLauncher = rememberLauncherForActivityResult(
@@ -618,7 +619,8 @@ fun TemplateBlockEditorScreen(
                                 alertNotification = reminderEnabled,
                                 alertVoice = alertVoice && reminderEnabled,
                                 customToneUri = customToneUri,
-                                customToneTitle = customToneTitle
+                                customToneTitle = customToneTitle,
+                                customVoiceMessage = customVoiceMessage.trim()
                             )
                         )
                     },
@@ -1099,6 +1101,30 @@ fun TemplateBlockEditorScreen(
                                         ) {
                                             Text(if (customToneUri.isBlank()) "Pick File" else "Change")
                                         }
+                                    }
+                                    if (alertVoice) {
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                        OutlinedTextField(
+                                            value = customVoiceMessage,
+                                            onValueChange = { customVoiceMessage = it },
+                                            label = { Text("Custom Voice Message (Optional)") },
+                                            placeholder = { Text("Leave empty to use Settings default") },
+                                            supportingText = {
+                                                Text("Type {title} to insert block name.")
+                                            },
+                                            trailingIcon = if (customVoiceMessage.isNotBlank()) {
+                                                {
+                                                    IconButton(onClick = { customVoiceMessage = "" }) {
+                                                        Icon(Icons.Default.Close, contentDescription = "Clear custom voice message")
+                                                    }
+                                                }
+                                            } else null,
+                                            minLines = 2,
+                                            maxLines = 3,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("tpl_block_custom_voice_message_input")
+                                        )
                                     }
                                 }
                             }

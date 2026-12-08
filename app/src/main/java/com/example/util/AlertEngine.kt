@@ -616,7 +616,9 @@ class AlertEngine(private val context: Context) {
         voiceEnabled: Boolean = true,
         systemRingtoneEnabled: Boolean = false,
         systemRingtoneUri: String = "",
-        flashEnabled: Boolean = false
+        flashEnabled: Boolean = false,
+        speakTimeAfterAlert: Boolean = false,
+        use24HourFormat: Boolean = false
     ) {
         activeSequenceJob?.cancel()
         activeSequenceJob = scope.launch {
@@ -624,11 +626,12 @@ class AlertEngine(private val context: Context) {
             if (flashEnabled) {
                 launch { triggerFlashBlink(blinks = 2) }
             }
-            val spoken = if (voiceLanguage == VoiceLanguage.HI_IN) {
+            val baseSpoken = if (voiceLanguage == VoiceLanguage.HI_IN) {
                 "शाबाश! आपका सत्र पूरा हो गया है: $title।"
             } else {
                 "Nice work! You completed your focus session for $title."
             }
+            val spoken = appendTimeIfEnabled(baseSpoken, voiceLanguage, speakTimeAfterAlert, use24HourFormat)
             val myEpoch = resetPlaybackResourcesAndAdvanceEpoch()
             playSequentialAudioPipeline(
                 myEpoch = myEpoch,
@@ -653,7 +656,10 @@ class AlertEngine(private val context: Context) {
         voiceEnabled: Boolean = true,
         systemRingtoneEnabled: Boolean = false,
         systemRingtoneUri: String = "",
-        flashEnabled: Boolean = false
+        flashEnabled: Boolean = false,
+        defaultVoiceMessage: String = "",
+        speakTimeAfterAlert: Boolean = false,
+        use24HourFormat: Boolean = false
     ) {
         activeSequenceJob?.cancel()
         activeSequenceJob = scope.launch {
@@ -661,11 +667,15 @@ class AlertEngine(private val context: Context) {
             if (flashEnabled) {
                 launch { triggerFlashBlink(blinks = 3) }
             }
-            val sampleText = if (voiceLanguage == VoiceLanguage.HI_IN) {
+            val sampleTitle = if (voiceLanguage == VoiceLanguage.HI_IN) "गहरा अध्ययन" else "Deep Study"
+            val baseSample = if (defaultVoiceMessage.trim().isNotBlank()) {
+                defaultVoiceMessage.trim().replace("{title}", sampleTitle, ignoreCase = true)
+            } else if (voiceLanguage == VoiceLanguage.HI_IN) {
                 "नमस्ते! 5 मिनट में आपका अगला काम शुरू होगा: गहरा अध्ययन। अलर्ट और आवाज़ बिल्कुल तैयार हैं।"
             } else {
                 "Hey there, just a quick heads up. In 5 minutes, you have Deep Study. Your alerts are ready."
             }
+            val sampleText = appendTimeIfEnabled(baseSample, voiceLanguage, speakTimeAfterAlert, use24HourFormat)
             postNotification("Cadence Alert Ready", sampleText, 99101)
             val myEpoch = resetPlaybackResourcesAndAdvanceEpoch()
             playSequentialAudioPipeline(
@@ -969,6 +979,68 @@ class AlertEngine(private val context: Context) {
                 "It's time to start $title. Let's get started!"
             }
         }
+    }
+
+    fun buildCurrentTimeSpeech(
+        language: VoiceLanguage,
+        use24h: Boolean,
+        minutesOfDay: Int = DateTimeUtils.currentMinutesOfDay()
+    ): String {
+        val clamped = minutesOfDay.coerceIn(0, 1439)
+        val h24 = clamped / 60
+        val m = clamped % 60
+        return if (language == VoiceLanguage.HI_IN) {
+            if (use24h) {
+                if (m == 0) "अभी $h24 बजे हैं।" else "अभी समय $h24 बजकर $m मिनट है।"
+            } else {
+                val period = when {
+                    h24 < 4 -> "रात"
+                    h24 < 12 -> "सुबह"
+                    h24 < 17 -> "दोपहर"
+                    h24 < 20 -> "शाम"
+                    else -> "रात"
+                }
+                val h12 = when {
+                    h24 == 0 -> 12
+                    h24 > 12 -> h24 - 12
+                    else -> h24
+                }
+                if (m == 0) "अभी $period के $h12 बजे हैं।" else "अभी $period के $h12 बजकर $m मिनट हुए हैं।"
+            }
+        } else {
+            val formatted = DateTimeUtils.formatMinutesOfDay(clamped, use24h)
+            "Current time is $formatted."
+        }
+    }
+
+    fun appendTimeIfEnabled(
+        baseText: String,
+        language: VoiceLanguage,
+        speakTimeAfterAlert: Boolean,
+        use24HourFormat: Boolean
+    ): String {
+        if (!speakTimeAfterAlert) return baseText
+        val timeSpeech = buildCurrentTimeSpeech(language, use24HourFormat)
+        return if (baseText.isBlank()) timeSpeech else "$baseText $timeSpeech"
+    }
+
+    fun resolveBlockAnnouncementText(
+        title: String,
+        isPreAlarm: Boolean,
+        preAlarmMinutes: Int,
+        language: VoiceLanguage,
+        blockCustomVoiceMessage: String = "",
+        globalDefaultVoiceMessage: String = "",
+        speakTimeAfterAlert: Boolean = false,
+        use24HourFormat: Boolean = false
+    ): String {
+        val customTemplate = blockCustomVoiceMessage.trim().ifBlank { globalDefaultVoiceMessage.trim() }
+        val base = if (customTemplate.isNotBlank()) {
+            customTemplate.replace("{title}", title, ignoreCase = true)
+        } else {
+            buildAnnouncementText(title, isPreAlarm, preAlarmMinutes, language)
+        }
+        return appendTimeIfEnabled(base, language, speakTimeAfterAlert, use24HourFormat)
     }
 
     fun speak(text: String, language: VoiceLanguage, preferredVoiceName: String? = null) {

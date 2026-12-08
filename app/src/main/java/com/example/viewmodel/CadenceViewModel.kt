@@ -257,7 +257,9 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
                 voiceEnabled = prefs.voiceAlertEnabled,
                 systemRingtoneEnabled = prefs.systemRingtoneEnabled,
                 systemRingtoneUri = prefs.systemRingtoneUri,
-                flashEnabled = prefs.flashAlertEnabled
+                flashEnabled = prefs.flashAlertEnabled,
+                speakTimeAfterAlert = prefs.speakTimeAfterAlert,
+                use24HourFormat = prefs.use24HourFormat
             )
             _activeAlertBanner.value = ActiveAlertBanner(
                 id = "focus_done_${System.currentTimeMillis()}",
@@ -299,8 +301,15 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
                     if (!ActiveAlertStore.isAlertAcknowledged(appContext, key) &&
                         alertEngine.markAlertFiredIfNew(key)
                     ) {
-                        val msg = alertEngine.buildAnnouncementText(
-                            block.title, isPreAlarm = true, effectivePreAlarm, voiceLang
+                        val msg = alertEngine.resolveBlockAnnouncementText(
+                            title = block.title,
+                            isPreAlarm = true,
+                            preAlarmMinutes = effectivePreAlarm,
+                            language = voiceLang,
+                            blockCustomVoiceMessage = block.customVoiceMessage,
+                            globalDefaultVoiceMessage = prefs.defaultVoiceMessage,
+                            speakTimeAfterAlert = prefs.speakTimeAfterAlert,
+                            use24HourFormat = prefs.use24HourFormat
                         )
                         val record = ActiveAlertRecord(
                             alertId = key,
@@ -318,6 +327,7 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
                             notificationEnabled = block.alertNotification,
                             voiceEnabled = block.alertVoice,
                             customSpoken = msg,
+                            customVoiceMessage = block.customVoiceMessage,
                             isSnooze = false,
                             triggeredAtMillis = System.currentTimeMillis(),
                             acknowledged = false
@@ -340,8 +350,15 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
                 if (!ActiveAlertStore.isAlertAcknowledged(appContext, key) &&
                     alertEngine.markAlertFiredIfNew(key)
                 ) {
-                    val msg = alertEngine.buildAnnouncementText(
-                        block.title, isPreAlarm = false, 0, voiceLang
+                    val msg = alertEngine.resolveBlockAnnouncementText(
+                        title = block.title,
+                        isPreAlarm = false,
+                        preAlarmMinutes = 0,
+                        language = voiceLang,
+                        blockCustomVoiceMessage = block.customVoiceMessage,
+                        globalDefaultVoiceMessage = prefs.defaultVoiceMessage,
+                        speakTimeAfterAlert = prefs.speakTimeAfterAlert,
+                        use24HourFormat = prefs.use24HourFormat
                     )
                     val record = ActiveAlertRecord(
                         alertId = key,
@@ -359,6 +376,7 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
                         notificationEnabled = block.alertNotification,
                         voiceEnabled = block.alertVoice,
                         customSpoken = msg,
+                        customVoiceMessage = block.customVoiceMessage,
                         isSnooze = false,
                         triggeredAtMillis = System.currentTimeMillis(),
                         acknowledged = false
@@ -667,7 +685,9 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
                 voiceEnabled = prefs.voiceAlertEnabled,
                 systemRingtoneEnabled = prefs.systemRingtoneEnabled,
                 systemRingtoneUri = prefs.systemRingtoneUri,
-                flashEnabled = prefs.flashAlertEnabled
+                flashEnabled = prefs.flashAlertEnabled,
+                speakTimeAfterAlert = prefs.speakTimeAfterAlert,
+                use24HourFormat = prefs.use24HourFormat
             )
             _focusTimer.value = FocusTimerState()
             showMessage("Completed \"${block.title}\"!")
@@ -736,6 +756,27 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun setSpeakTimeAfterAlert(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setSpeakTimeAfterAlert(enabled)
+            showMessage(
+                if (enabled) "Speak current time after alert turned ON"
+                else "Speak current time after alert turned OFF"
+            )
+        }
+    }
+
+    fun setDefaultVoiceMessage(message: String) {
+        viewModelScope.launch {
+            val cleaned = message.trim()
+            preferencesRepository.setDefaultVoiceMessage(cleaned)
+            showMessage(
+                if (cleaned.isBlank()) "Default voice alert message reset to automatic"
+                else "Saved default voice alert message for all blocks"
+            )
+        }
+    }
+
     fun setSystemRingtoneEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setSystemRingtoneEnabled(enabled)
@@ -791,7 +832,10 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
             voiceEnabled = prefs.voiceAlertEnabled,
             systemRingtoneEnabled = prefs.systemRingtoneEnabled,
             systemRingtoneUri = prefs.systemRingtoneUri,
-            flashEnabled = prefs.flashAlertEnabled
+            flashEnabled = prefs.flashAlertEnabled,
+            defaultVoiceMessage = prefs.defaultVoiceMessage,
+            speakTimeAfterAlert = prefs.speakTimeAfterAlert,
+            use24HourFormat = prefs.use24HourFormat
         )
         val activeStages = buildList {
             if (prefs.chimeEnabled) add("1. ${prefs.selectedTone.displayName}")

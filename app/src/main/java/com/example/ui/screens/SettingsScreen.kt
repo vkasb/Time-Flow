@@ -132,6 +132,8 @@ fun SettingsScreen(
     onSetPreAlarmEnabled: (Boolean) -> Unit,
     onSetChimeEnabled: (Boolean) -> Unit,
     onSetVoiceAlertEnabled: (Boolean) -> Unit,
+    onSetSpeakTimeAfterAlert: (Boolean) -> Unit,
+    onSetDefaultVoiceMessage: (String) -> Unit,
     onSetSystemRingtoneEnabled: (Boolean) -> Unit,
     onSetSystemRingtoneUri: (String) -> Unit,
     onStopAudioPlayback: () -> Unit,
@@ -523,6 +525,88 @@ fun SettingsScreen(
                                                 onClick = { onSetPreferredVoiceName(profile.name) },
                                                 label = { Text("Voice ${idx + 1} · ${profile.label}", style = MaterialTheme.typography.labelSmall) }
                                             )
+                                        }
+                                    }
+                                }
+
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text(
+                                            text = "Speak Time After Alert",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "Announce current clock time right after alert message",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = prefs.speakTimeAfterAlert,
+                                        onCheckedChange = onSetSpeakTimeAfterAlert,
+                                        modifier = Modifier.testTag("speak_time_after_alert_switch")
+                                    )
+                                }
+
+                                var defaultVoiceDraft by remember { mutableStateOf(prefs.defaultVoiceMessage) }
+                                LaunchedEffect(prefs.defaultVoiceMessage) {
+                                    if (defaultVoiceDraft != prefs.defaultVoiceMessage) {
+                                        defaultVoiceDraft = prefs.defaultVoiceMessage
+                                    }
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedTextField(
+                                        value = defaultVoiceDraft,
+                                        onValueChange = { defaultVoiceDraft = it },
+                                        label = { Text("Default Voice Alert Message (All Blocks)") },
+                                        placeholder = { Text("e.g. Time for {title}, stay focused!") },
+                                        supportingText = {
+                                            Text("Leave empty for automatic message. Type {title} to insert block name.")
+                                        },
+                                        minLines = 2,
+                                        maxLines = 3,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("default_voice_message_input")
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (defaultVoiceDraft.isNotBlank() || prefs.defaultVoiceMessage.isNotBlank()) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    defaultVoiceDraft = ""
+                                                    onSetDefaultVoiceMessage("")
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier
+                                                    .height(48.dp)
+                                                    .testTag("clear_default_voice_message_button")
+                                            ) {
+                                                Text("Reset Default")
+                                            }
+                                        }
+                                        val isModified = defaultVoiceDraft.trim() != prefs.defaultVoiceMessage.trim()
+                                        FilledTonalButton(
+                                            onClick = { onSetDefaultVoiceMessage(defaultVoiceDraft) },
+                                            enabled = isModified,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .testTag("save_default_voice_message_button")
+                                        ) {
+                                            Text(if (isModified) "Save Voice Message" else "Voice Message Saved")
                                         }
                                     }
                                 }
