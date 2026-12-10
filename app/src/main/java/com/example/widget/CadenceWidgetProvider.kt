@@ -112,7 +112,7 @@ class CadenceWidgetProvider : AppWidgetProvider() {
         } else if (active != null) {
             "Last scheduled block for today"
         } else {
-            "Tap to open Cadence Schedule"
+            "Tap to open Time Flow Schedule"
         }
 
         val openAppIntent = Intent(context, MainActivity::class.java).apply {

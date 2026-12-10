@@ -676,7 +676,7 @@ class AlertEngine(private val context: Context) {
                 "Hey there, just a quick heads up. In 5 minutes, you have Deep Study. Your alerts are ready."
             }
             val sampleText = appendTimeIfEnabled(baseSample, voiceLanguage, speakTimeAfterAlert, use24HourFormat)
-            postNotification("Cadence Alert Ready", sampleText, 99101)
+            postNotification("Time Flow Alert Ready", sampleText, 99101)
             val myEpoch = resetPlaybackResourcesAndAdvanceEpoch()
             playSequentialAudioPipeline(
                 myEpoch = myEpoch,

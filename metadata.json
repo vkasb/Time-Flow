@@ -1,5 +1,5 @@
 {
-  "name": "Cadence",
+  "name": "Time Flow",
   "description": "Offline-first daily routine planner and time-blocking manager with reusable day templates, schedule shifting, voice and sound alerts, focus timers, analytics, and JSON backup.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

@@ -1,6 +1,8 @@
 package com.example.ui.components
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -21,8 +24,8 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,7 +40,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,7 +50,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Native Material 3 Top App Bar chrome shared across screens.
- * Gives crisp surface separation, hierarchy, and grouped tonal icon actions.
+ * Crisp surface separation, compact vertical spacing, and grouped tonal icon actions.
  */
 @Composable
 fun CadenceScreenTopBar(
@@ -67,10 +72,10 @@ fun CadenceScreenTopBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
-                        start = if (navigationIcon != null) 4.dp else 18.dp,
+                        start = if (navigationIcon != null) 4.dp else 16.dp,
                         end = 10.dp,
-                        top = 10.dp,
-                        bottom = 10.dp
+                        top = 7.dp,
+                        bottom = 7.dp
                     ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -84,6 +89,7 @@ fun CadenceScreenTopBar(
                         navigationIcon()
                     }
                     Column(
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
                         modifier = Modifier
                             .weight(1f, fill = false)
                             .then(
@@ -161,7 +167,7 @@ fun CadenceTopActionButton(
 }
 
 /**
- * Sleek native Android M3 Date Navigator Bar (< [ Date ] >) without HTML border clutter.
+ * Sleek native Android M3 Date Navigator Bar (< [ Date ] >).
  */
 @Composable
 fun CadenceDateSwitcherBar(
@@ -175,7 +181,7 @@ fun CadenceDateSwitcherBar(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         shadowElevation = 2.dp,
         tonalElevation = 1.dp,
@@ -184,7 +190,7 @@ fun CadenceDateSwitcherBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .padding(horizontal = 6.dp, vertical = 3.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -215,7 +221,7 @@ fun CadenceDateSwitcherBar(
                     .then(if (centerTestTag != null) Modifier.testTag(centerTestTag) else Modifier)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
@@ -225,7 +231,7 @@ fun CadenceDateSwitcherBar(
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp)
                     )
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(7.dp))
                     Text(
                         text = dateLabel,
                         style = MaterialTheme.typography.titleSmall,
@@ -281,10 +287,10 @@ fun TimelineNodeColumn(
         Canvas(
             modifier = Modifier
                 .width(20.dp)
-                .height(if (isSoftGap) 44.dp else 72.dp)
+                .height(if (isSoftGap) 38.dp else 62.dp)
         ) {
             val centerX = size.width / 2f
-            val nodeY = if (isSoftGap) 22.dp.toPx() else 20.dp.toPx()
+            val nodeY = if (isSoftGap) 19.dp.toPx() else 18.dp.toPx()
             val dashEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
 
             if (!isFirst) {
@@ -309,7 +315,7 @@ fun TimelineNodeColumn(
 
         Box(
             modifier = Modifier
-                .padding(top = if (isSoftGap) 14.dp else 11.dp)
+                .padding(top = if (isSoftGap) 12.dp else 10.dp)
                 .size(if (isLive) 18.dp else if (isSoftGap) 12.dp else 16.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -376,7 +382,7 @@ fun TimelineNodeColumn(
 }
 
 /**
- * Polished Material 3 empty state hero card replacing plain HTML-style bordered boxes.
+ * Polished Material 3 empty state hero card with optional graphic illustration banner.
  */
 @Composable
 fun EmptyStateShowcaseCard(
@@ -384,6 +390,7 @@ fun EmptyStateShowcaseCard(
     title: String,
     description: String,
     accentColor: Color = MaterialTheme.colorScheme.primary,
+    @DrawableRes illustrationResId: Int? = null,
     modifier: Modifier = Modifier,
     actions: @Composable () -> Unit = {}
 ) {
@@ -398,30 +405,58 @@ fun EmptyStateShowcaseCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 22.dp, vertical = 26.dp),
+                .padding(horizontal = 18.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(58.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                accentColor.copy(alpha = 0.16f),
-                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f)
+            if (illustrationResId != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(126.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                ) {
+                    Image(
+                        painter = painterResource(id = illustrationResId),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.25f)
+                                    )
+                                )
                             )
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(28.dp)
-                )
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    accentColor.copy(alpha = 0.16f),
+                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f)
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
             }
             Text(
                 text = title,
@@ -436,6 +471,7 @@ fun EmptyStateShowcaseCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
+            Spacer(modifier = Modifier.height(2.dp))
             actions()
         }
     }

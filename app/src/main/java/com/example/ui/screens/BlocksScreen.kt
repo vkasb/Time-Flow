@@ -21,8 +21,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AlarmOn
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -62,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.RepeatType
 import com.example.data.TagEntity
 import com.example.data.TimeBlockEntity
@@ -81,13 +82,11 @@ fun BlocksScreen(
     onDeleteBlock: (TimeBlockEntity) -> Unit,
     onOpenFocusTimer: (TimeBlockEntity) -> Unit,
     onOpenNewBlock: () -> Unit,
-    onOpenLedger: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
-    var overflowExpanded by remember { mutableStateOf(false) }
 
     val tagsById = remember(uiState.tags) { uiState.tags.associateBy { it.id } }
     val use24h = uiState.preferences.use24HourFormat
@@ -132,42 +131,11 @@ fun BlocksScreen(
                 )
 
                 CadenceTopActionButton(
-                    icon = Icons.Default.AccountBalanceWallet,
-                    contentDescription = "Open Hisab Book",
-                    onClick = onOpenLedger,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.testTag("blocks_open_ledger_button")
+                    icon = Icons.Default.MoreVert,
+                    contentDescription = "Open Settings",
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("blocks_overflow_button")
                 )
-
-                Box {
-                    CadenceTopActionButton(
-                        icon = Icons.Default.MoreVert,
-                        contentDescription = "More options",
-                        onClick = { overflowExpanded = true },
-                        modifier = Modifier.testTag("blocks_overflow_button")
-                    )
-                    DropdownMenu(
-                        expanded = overflowExpanded,
-                        onDismissRequest = { overflowExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Hisab Ledger Book") },
-                            leadingIcon = { Icon(Icons.Default.AccountBalanceWallet, contentDescription = null) },
-                            onClick = {
-                                overflowExpanded = false
-                                onOpenLedger()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Settings") },
-                            leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                            onClick = {
-                                overflowExpanded = false
-                                onOpenSettings()
-                            }
-                        )
-                    }
-                }
             }
         )
 
@@ -200,13 +168,14 @@ fun BlocksScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 104.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 100.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (filteredBlocks.isEmpty()) {
                 item(key = "blocks_empty") {
                     EmptyStateShowcaseCard(
                         icon = Icons.Default.GridView,
+                        illustrationResId = R.drawable.img_empty_schedule_1796865121985,
                         title = if (searchQuery.isBlank()) "No Standalone Blocks Yet" else "No Matching Blocks",
                         description = "Single blocks created here work independently from Templates — deleting a template never removes them."
                     ) {

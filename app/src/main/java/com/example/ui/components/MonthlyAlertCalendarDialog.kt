@@ -51,11 +51,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.example.data.LedgerReminderEntity
+import com.example.data.CustomReminderEntity
+import com.example.data.RepeatType
 import com.example.data.TimeBlockEntity
 import com.example.ui.theme.MonoTimeStyle
 import com.example.ui.theme.parseHexColor
-import com.example.util.CurrencyUtils
 import com.example.util.DateTimeUtils
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -68,17 +68,29 @@ private data class CalendarDayCell(
     val totalBlocksCount: Int
 )
 
+private fun customReminderOccursOnDate(reminder: CustomReminderEntity, dateKey: String): Boolean {
+    if (dateKey < reminder.dateKey) return false
+    return when (reminder.parsedRepeatType()) {
+        RepeatType.ONE_TIME -> reminder.dateKey == dateKey
+        RepeatType.DAILY -> true
+        RepeatType.WEEKLY -> DateTimeUtils.dayOfWeekIso(dateKey) in reminder.parsedWeeklyDays()
+        RepeatType.CUSTOM_INTERVAL -> {
+            val diff = DateTimeUtils.daysBetween(reminder.dateKey, dateKey)
+            val step = reminder.intervalDays.coerceAtLeast(1)
+            diff >= 0 && diff % step == 0
+        }
+    }
+}
+
 @Composable
 fun MonthlyAlertCalendarDialog(
     initialDateKey: String,
     todayDateKey: String,
     use24HourFormat: Boolean,
     blocksForDateProvider: (String) -> List<TimeBlockEntity>,
-    ledgerReminders: List<LedgerReminderEntity>,
     onDismiss: () -> Unit,
     onJumpToDate: (String) -> Unit,
-    onOpenBlockOnDate: (String, TimeBlockEntity) -> Unit,
-    onOpenLedgerReminders: () -> Unit
+    onOpenBlockOnDate: (String, TimeBlockEntity) -> Unit
 ) {
     val initialCal = remember(initialDateKey) { DateTimeUtils.dateKeyToCalendar(initialDateKey) }
     var displayYear by remember { mutableIntStateOf(initialCal.get(Calendar.YEAR)) }
@@ -94,11 +106,7 @@ fun MonthlyAlertCalendarDialog(
         SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(cal.time)
     }
 
-    val remindersByDate = remember(ledgerReminders) {
-        ledgerReminders.filter { !it.isCompleted }.groupBy { it.dateKey }
-    }
-
-    val (leadingEmptyCells, dayCells) = remember(displayYear, displayMonthZeroBased, ledgerReminders) {
+    val (leadingEmptyCells, dayCells) = remember(displayYear, displayMonthZeroBased) {
         val cal = Calendar.getInstance().apply {
             set(Calendar.YEAR, displayYear)
             set(Calendar.MONTH, displayMonthZeroBased)
@@ -113,11 +121,10 @@ fun MonthlyAlertCalendarDialog(
             val dk = DateTimeUtils.calendarToDateKey(cal)
             val blocks = blocksForDateProvider(dk)
             val routineAlerts = blocks.count { it.reminderEnabled }
-            val paymentAlerts = remindersByDate[dk]?.size ?: 0
             CalendarDayCell(
                 dateKey = dk,
                 dayNumber = day,
-                alertCount = routineAlerts + paymentAlerts,
+                alertCount = routineAlerts,
                 totalBlocksCount = blocks.size
             )
         }
@@ -125,8 +132,7 @@ fun MonthlyAlertCalendarDialog(
     }
 
     val focusedBlocks = remember(focusedDateKey) { blocksForDateProvider(focusedDateKey) }
-    val focusedPaymentReminders = remindersByDate[focusedDateKey].orEmpty()
-    val focusedAlertTotal = focusedBlocks.count { it.reminderEnabled } + focusedPaymentReminders.size
+    val focusedAlertTotal = focusedBlocks.count { it.reminderEnabled }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -336,15 +342,15 @@ fun MonthlyAlertCalendarDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 210.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (focusedBlocks.isEmpty() && focusedPaymentReminders.isEmpty()) {
+                    if (focusedBlocks.isEmpty()) {
                         item(key = "empty_day") {
                             Text(
                                 text = "No alerts or routine blocks on this date.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 8.dp)
+                                modifier = Modifier.padding(vertical = 6.dp)
                             )
                         }
                     }
@@ -362,7 +368,7 @@ fun MonthlyAlertCalendarDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
@@ -402,51 +408,6 @@ fun MonthlyAlertCalendarDialog(
                                         )
                                     }
                                 }
-                            }
-                        }
-                    }
-
-                    items(focusedPaymentReminders, key = { "rem_${it.id}" }) { rem ->
-                        Surface(
-                            onClick = {
-                                onOpenLedgerReminders()
-                                onDismiss()
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Text(text = "💰", fontSize = 18.sp)
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = rem.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = buildString {
-                                            append(DateTimeUtils.formatMinutesOfDay(rem.timeMinutes, use24HourFormat))
-                                            if (rem.amount > 0.01) append(" · ${CurrencyUtils.formatRupees(rem.amount)}")
-                                            if (rem.partyName.isNotBlank()) append(" · ${rem.partyName}")
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                }
-                                Icon(
-                                    Icons.Default.NotificationsActive,
-                                    contentDescription = "Payment reminder",
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
                             }
                         }
                     }

@@ -152,7 +152,7 @@ class AlarmAudioService : Service() {
             if (intent != null) {
                 // Satisfy startForegroundService contract before stopping cleanly
                 val placeholderNotif = alertEngine.buildAlarmNotification(
-                    title = "Cadence Alarm",
+                    title = "Time Flow Alarm",
                     body = "Alarm completed",
                     notificationId = record?.notifId ?: 4401,
                     isAlarm = true,
@@ -367,6 +367,11 @@ class AlarmAudioService : Service() {
             }
         }
 
+        val chosenBuiltInTone = record.builtInToneId
+            .takeIf { it.isNotBlank() }
+            ?.let { com.example.util.AlertTone.fromId(it) }
+            ?: prefs.selectedTone
+
         if (record.soundEnabled) {
             if (record.customToneUri.isNotBlank()) {
                 try {
@@ -380,8 +385,8 @@ class AlarmAudioService : Service() {
                 } catch (_: Exception) {
                 }
             }
-            if (prefs.chimeEnabled) {
-                alertEngine.ensureBuiltInToneWavFile(prefs.selectedTone, record.isPreAlarm)?.let { wav ->
+            if (prefs.chimeEnabled || record.builtInToneId.isNotBlank()) {
+                alertEngine.ensureBuiltInToneWavFile(chosenBuiltInTone, record.isPreAlarm)?.let { wav ->
                     addUnique(Uri.fromFile(wav))
                 }
             }
@@ -391,7 +396,7 @@ class AlarmAudioService : Service() {
         addUnique(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
         addUnique(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))
         addUnique(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
-        alertEngine.ensureBuiltInToneWavFile(prefs.selectedTone, false)?.let { wav ->
+        alertEngine.ensureBuiltInToneWavFile(chosenBuiltInTone, false)?.let { wav ->
             addUnique(Uri.fromFile(wav))
         }
         return list

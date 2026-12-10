@@ -102,20 +102,42 @@ interface CadenceDao {
     @Query("DELETE FROM day_templates")
     suspend fun clearTemplates()
 
+    // Custom Reminders
+    @Query("SELECT * FROM custom_reminders ORDER BY isCompleted ASC, dateKey ASC, timeMinutes ASC, createdAt DESC")
+    fun observeCustomReminders(): Flow<List<CustomReminderEntity>>
+
+    @Query("SELECT * FROM custom_reminders ORDER BY isCompleted ASC, dateKey ASC, timeMinutes ASC, createdAt DESC")
+    suspend fun getCustomRemindersSnapshot(): List<CustomReminderEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCustomReminder(reminder: CustomReminderEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCustomReminders(reminders: List<CustomReminderEntity>)
+
+    @Query("DELETE FROM custom_reminders WHERE id = :id")
+    suspend fun deleteCustomReminderById(id: String)
+
+    @Query("DELETE FROM custom_reminders")
+    suspend fun clearCustomReminders()
+
     @Transaction
     suspend fun replaceAllData(
         tags: List<TagEntity>,
         blocks: List<TimeBlockEntity>,
         completions: List<BlockCompletionEntity>,
-        templates: List<DayTemplateEntity>
+        templates: List<DayTemplateEntity>,
+        customReminders: List<CustomReminderEntity> = emptyList()
     ) {
         clearCompletions()
         clearBlocks()
         clearTemplates()
         clearTags()
+        clearCustomReminders()
         if (tags.isNotEmpty()) upsertTags(tags)
         if (blocks.isNotEmpty()) upsertBlocks(blocks)
         if (completions.isNotEmpty()) upsertCompletions(completions)
         if (templates.isNotEmpty()) upsertTemplates(templates)
+        if (customReminders.isNotEmpty()) upsertCustomReminders(customReminders)
     }
 }

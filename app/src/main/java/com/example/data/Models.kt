@@ -81,6 +81,42 @@ data class TimeBlockEntity(
     }
 }
 
+@Entity(tableName = "custom_reminders")
+data class CustomReminderEntity(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val notes: String = "",
+    val emoji: String = "🔔",
+    val colorHex: String = "#1D4ED8",
+    val dateKey: String,
+    val timeMinutes: Int,
+    val repeatType: String = RepeatType.ONE_TIME.name,
+    val weeklyDaysCsv: String = "1,2,3,4,5",
+    val intervalDays: Int = 2,
+    val reminderEnabled: Boolean = true,
+    val preAlarmMinutes: Int = 0,
+    val alertSound: Boolean = true,
+    val alertVibrate: Boolean = true,
+    val alertNotification: Boolean = true,
+    val alertVoice: Boolean = true,
+    val builtInToneId: String = "",
+    val customToneUri: String = "",
+    val customToneTitle: String = "",
+    val customVoiceMessage: String = "",
+    val isCompleted: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
+) {
+    fun parsedRepeatType(): RepeatType = RepeatType.fromString(repeatType)
+
+    fun parsedWeeklyDays(): Set<Int> {
+        return weeklyDaysCsv
+            .split(",")
+            .mapNotNull { it.trim().toIntOrNull() }
+            .filter { it in 1..7 }
+            .toSet()
+    }
+}
+
 @Entity(tableName = "block_completions")
 data class BlockCompletionEntity(
     @PrimaryKey val id: String,
@@ -167,6 +203,14 @@ sealed interface TimelineItem {
     }
 }
 
+enum class AnalyticsPeriod(val label: String, val shortLabel: String) {
+    DAILY("Daily", "Daily"),
+    WEEKLY("Weekly", "Weekly"),
+    MONTHLY("Monthly", "Monthly"),
+    HALF_YEARLY("Half Yearly", "6 Mon"),
+    YEARLY("Yearly", "Yearly")
+}
+
 data class TagStatItem(
     val tag: TagEntity,
     val minutes: Int,
@@ -181,13 +225,46 @@ data class DailyBarStat(
     val tagMinutes: List<Pair<String, Int>>
 )
 
+data class TimeOfDayStat(
+    val label: String,
+    val timeRange: String,
+    val emoji: String,
+    val minutes: Int,
+    val percentageOfScheduled: Float
+)
+
+data class AnalyticsBucketBar(
+    val id: String,
+    val label: String,
+    val scheduledMinutes: Int,
+    val capacityMinutes: Int,
+    val completedBlocks: Int,
+    val totalBlocks: Int,
+    val isCurrent: Boolean,
+    val tagMinutes: List<Pair<String, Int>>
+)
+
 data class AnalyticsSnapshot(
+    val period: AnalyticsPeriod = AnalyticsPeriod.DAILY,
+    val periodRangeLabel: String = "",
     val totalScheduledMinutes: Int = 0,
     val totalFreeMinutes: Int = 1440,
+    val totalCapacityMinutes: Int = 1440,
     val totalBlocksCount: Int = 0,
     val completedBlocksCount: Int = 0,
+    val activeDaysCount: Int = 0,
+    val totalDaysCount: Int = 1,
+    val currentStreakDays: Int = 0,
+    val bestStreakDays: Int = 0,
+    val avgDailyScheduledMinutes: Int = 0,
+    val peakBucketLabel: String = "—",
+    val peakBucketMinutes: Int = 0,
+    val weekdayScheduledMinutes: Int = 0,
+    val weekendScheduledMinutes: Int = 0,
+    val timeOfDayStats: List<TimeOfDayStat> = emptyList(),
     val tagStats: List<TagStatItem> = emptyList(),
-    val dailyBars: List<DailyBarStat> = emptyList()
+    val dailyBars: List<DailyBarStat> = emptyList(),
+    val trendBars: List<AnalyticsBucketBar> = emptyList()
 )
 
 // JSON Backup & Restore Schema (Moshi codegen)
@@ -259,14 +336,41 @@ data class BackupPreferencesDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class BackupCustomReminderDto(
+    val id: String,
+    val title: String,
+    val notes: String = "",
+    val emoji: String = "🔔",
+    val colorHex: String = "#1D4ED8",
+    val dateKey: String,
+    val timeMinutes: Int,
+    val repeatType: String = "ONE_TIME",
+    val weeklyDaysCsv: String = "1,2,3,4,5",
+    val intervalDays: Int = 2,
+    val reminderEnabled: Boolean = true,
+    val preAlarmMinutes: Int = 0,
+    val alertSound: Boolean = true,
+    val alertVibrate: Boolean = true,
+    val alertNotification: Boolean = true,
+    val alertVoice: Boolean = true,
+    val builtInToneId: String = "",
+    val customToneUri: String = "",
+    val customToneTitle: String = "",
+    val customVoiceMessage: String = "",
+    val isCompleted: Boolean = false,
+    val createdAt: Long = 0L
+)
+
+@JsonClass(generateAdapter = true)
 data class CadenceBackupPayload(
     val schemaVersion: Int = 2,
-    val appName: String = "Cadence",
+    val appName: String = "Time Flow",
     val exportedAt: Long = System.currentTimeMillis(),
     val tags: List<BackupTagDto> = emptyList(),
     val blocks: List<BackupBlockDto> = emptyList(),
     val completions: List<BackupCompletionDto> = emptyList(),
     val templates: List<BackupTemplateDto> = emptyList(),
+    val customReminders: List<BackupCustomReminderDto> = emptyList(),
     val ledgerParties: List<BackupLedgerPartyDto> = emptyList(),
     val ledgerTransactions: List<BackupLedgerTransactionDto> = emptyList(),
     val ledgerReminders: List<BackupLedgerReminderDto> = emptyList(),

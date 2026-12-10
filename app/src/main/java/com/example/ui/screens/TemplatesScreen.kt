@@ -23,8 +23,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AlarmOn
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -102,14 +102,12 @@ fun TemplatesScreen(
     onSyncToSchedule: (DayTemplateUiModel) -> Unit,
     onDeleteTemplate: (DayTemplateUiModel) -> Unit,
     onSwitchToTimeline: () -> Unit,
-    onOpenLedger: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showSaveDialog by remember { mutableStateOf(false) }
     var templateToApply by remember { mutableStateOf<DayTemplateUiModel?>(null) }
     var templateToDelete by remember { mutableStateOf<DayTemplateUiModel?>(null) }
-    var overflowExpanded by remember { mutableStateOf(false) }
 
     val activeTemplate = remember(uiState.templates, activeTemplateId) {
         activeTemplateId?.let { id -> uiState.templates.firstOrNull { it.entity.id == id } }
@@ -243,64 +241,35 @@ fun TemplatesScreen(
                     "${uiState.templates.size} saved blueprints"
                 },
                 actions = {
-                    CadenceTopActionButton(
-                        icon = Icons.Default.AccountBalanceWallet,
-                        contentDescription = "Open Hisab Book",
-                        onClick = onOpenLedger,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.testTag("templates_open_ledger_button")
-                    )
-
-                    Box {
+                    if (uiState.selectedDayBlocks.isNotEmpty()) {
                         CadenceTopActionButton(
-                            icon = Icons.Default.MoreVert,
-                            contentDescription = "Templates menu",
-                            onClick = { overflowExpanded = true },
-                            modifier = Modifier.testTag("templates_overflow_button")
+                            icon = Icons.Default.BookmarkAdd,
+                            contentDescription = "Save current day as template",
+                            onClick = { showSaveDialog = true },
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("templates_save_day_button")
                         )
-                        DropdownMenu(
-                            expanded = overflowExpanded,
-                            onDismissRequest = { overflowExpanded = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Create New Template") },
-                                leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
-                                onClick = {
-                                    overflowExpanded = false
-                                    onOpenCreateCustomDialog()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Save Current Day as Template") },
-                                enabled = uiState.selectedDayBlocks.isNotEmpty(),
-                                leadingIcon = { Icon(Icons.Default.BookmarkAdd, contentDescription = null) },
-                                onClick = {
-                                    overflowExpanded = false
-                                    showSaveDialog = true
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Settings") },
-                                leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                                onClick = {
-                                    overflowExpanded = false
-                                    onOpenSettings()
-                                }
-                            )
-                        }
                     }
+
+                    CadenceTopActionButton(
+                        icon = Icons.Default.MoreVert,
+                        contentDescription = "Open Settings",
+                        onClick = onOpenSettings,
+                        modifier = Modifier.testTag("templates_overflow_button")
+                    )
                 }
             )
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 104.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 100.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (uiState.templates.isEmpty()) {
                     item(key = "templates_empty") {
                         EmptyStateShowcaseCard(
                             icon = Icons.Default.Description,
+                            illustrationResId = R.drawable.img_empty_schedule_1796865121985,
                             title = "No Templates Created Yet",
                             description = "Tap + to create reusable routine templates. Deleting a template cleanly removes all schedule blocks applied from it."
                         ) {
@@ -464,8 +433,8 @@ private fun DayTemplateCard(
             .testTag("template_card_${template.entity.id}")
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(11.dp)
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

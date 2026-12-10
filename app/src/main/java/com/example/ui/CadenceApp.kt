@@ -88,6 +88,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,8 +111,6 @@ import com.example.ui.components.BlockEditorSheet
 import com.example.ui.components.FocusTimerSheet
 import com.example.ui.components.MonthlyAlertCalendarDialog
 import com.example.ui.components.QuickShiftSheet
-import com.example.ui.ledger.LedgerDestination
-import com.example.ui.ledger.LedgerSuiteShell
 import com.example.ui.screens.ActivitiesScreen
 import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.BlocksScreen
@@ -123,16 +122,10 @@ import com.example.ui.theme.CadenceTheme
 import com.example.util.DateTimeUtils
 import com.example.viewmodel.ActiveAlertBanner
 import com.example.viewmodel.CadenceViewModel
-import com.example.viewmodel.LedgerViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-enum class AppWorkspace {
-    ROUTINE,
-    LEDGER
-}
 
 enum class CadenceDestination(
     val route: String,
@@ -156,19 +149,16 @@ private data class EditorModalState(
 
 @Composable
 fun CadenceApp(
-    viewModel: CadenceViewModel,
-    ledgerViewModel: LedgerViewModel
+    viewModel: CadenceViewModel
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val ledgerState by ledgerViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var workspace by remember { mutableStateOf(AppWorkspace.ROUTINE) }
     var currentTab by remember { mutableStateOf(CadenceDestination.TIMELINE) }
+    var hasAutoCenteredLiveBlock by rememberSaveable { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
-    var ledgerTab by remember { mutableStateOf(LedgerDestination.LEDGERS) }
 
     var editorModal by remember { mutableStateOf<EditorModalState?>(null) }
     var showQuickShift by remember { mutableStateOf(false) }
@@ -202,22 +192,17 @@ fun CadenceApp(
         RoutineAlarmScheduler.rescheduleAllAsync(context)
     }
 
-    BackHandler(enabled = allMandatoryPermissionsGranted && workspace == AppWorkspace.ROUTINE && showSettings) {
+    BackHandler(enabled = allMandatoryPermissionsGranted && showSettings) {
         showSettings = false
     }
 
     BackHandler(
         enabled = allMandatoryPermissionsGranted &&
-            workspace == AppWorkspace.ROUTINE &&
             !showSettings &&
             currentTab != CadenceDestination.TIMELINE &&
             !(currentTab == CadenceDestination.TEMPLATES && activeTemplateId != null)
     ) {
         currentTab = CadenceDestination.TIMELINE
-    }
-
-    BackHandler(enabled = allMandatoryPermissionsGranted && workspace == AppWorkspace.LEDGER && ledgerTab == LedgerDestination.LEDGERS && ledgerState.selectedPartyId == null) {
-        workspace = AppWorkspace.ROUTINE
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -358,13 +343,6 @@ fun CadenceApp(
                         settingsPermissionLauncher.launch(fallback)
                     }
                 }
-            )
-        } else if (workspace == AppWorkspace.LEDGER) {
-            LedgerSuiteShell(
-                ledgerViewModel = ledgerViewModel,
-                selectedTab = ledgerTab,
-                onSelectTab = { ledgerTab = it },
-                onSwitchToRoutine = { workspace = AppWorkspace.ROUTINE }
             )
         } else {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -600,9 +578,13 @@ fun CadenceApp(
                                         availableVoices = availableVoices,
                                         onBack = { showSettings = false },
                                         onOpenAlertCalendar = { showAlertCalendar = true },
-                                        onOpenLedger = {
+                                        onOpenQuickShift = {
                                             showSettings = false
-                                            workspace = AppWorkspace.LEDGER
+                                            showQuickShift = true
+                                        },
+                                        onOpenSaveTemplate = {
+                                            showSettings = false
+                                            showSaveTemplateDialog = true
                                         },
                                         onRequestNotificationPermission = {
                                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -632,7 +614,7 @@ fun CadenceApp(
                                             viewModel.testVoiceAndSound()
                                         },
                                         onExportJsonFile = {
-                                            val fileName = "cadence_backup_${DateTimeUtils.todayDateKey()}.json"
+                                            val fileName = "time_flow_backup_${DateTimeUtils.todayDateKey()}.json"
                                             exportJsonLauncher.launch(fileName)
                                         },
                                         onImportJsonFile = {
@@ -646,6 +628,8 @@ fun CadenceApp(
                                         CadenceDestination.TIMELINE -> {
                                             TimelineScreen(
                                                 uiState = uiState,
+                                                shouldAutoCenterLive = !hasAutoCenteredLiveBlock,
+                                                onLiveBlockCentered = { hasAutoCenteredLiveBlock = true },
                                                 onSelectDate = viewModel::selectDate,
                                                 onShiftDate = viewModel::shiftSelectedDate,
                                                 onJumpToToday = viewModel::jumpToToday,
@@ -676,7 +660,6 @@ fun CadenceApp(
                                                 onOpenSaveTemplate = { showSaveTemplateDialog = true },
                                                 onNavigateToTemplates = { currentTab = CadenceDestination.TEMPLATES },
                                                 onOpenAlertCalendar = { showAlertCalendar = true },
-                                                onOpenLedger = { workspace = AppWorkspace.LEDGER },
                                                 onOpenSettings = { showSettings = true },
                                                 onToggleMuteDate = viewModel::toggleMuteDate
                                             )
@@ -706,7 +689,6 @@ fun CadenceApp(
                                                 onSyncToSchedule = viewModel::syncTemplateToSchedule,
                                                 onDeleteTemplate = viewModel::deleteTemplate,
                                                 onSwitchToTimeline = { currentTab = CadenceDestination.TIMELINE },
-                                                onOpenLedger = { workspace = AppWorkspace.LEDGER },
                                                 onOpenSettings = { showSettings = true }
                                             )
                                         }
@@ -732,7 +714,6 @@ fun CadenceApp(
                                                         defaultEndMinutes = (nextStart + 60).coerceAtMost(1440)
                                                     )
                                                 },
-                                                onOpenLedger = { workspace = AppWorkspace.LEDGER },
                                                 onOpenSettings = { showSettings = true }
                                             )
                                         }
@@ -753,7 +734,6 @@ fun CadenceApp(
                                                 },
                                                 onSaveTag = viewModel::saveTag,
                                                 onDeleteTag = viewModel::deleteTag,
-                                                onOpenLedger = { workspace = AppWorkspace.LEDGER },
                                                 onOpenSettings = { showSettings = true }
                                             )
                                         }
@@ -761,9 +741,9 @@ fun CadenceApp(
                                         CadenceDestination.ANALYTICS -> {
                                             AnalyticsScreen(
                                                 uiState = uiState,
+                                                onSelectPeriod = viewModel::selectAnalyticsPeriod,
                                                 onShiftDate = viewModel::shiftSelectedDate,
                                                 onOpenAlertCalendar = { showAlertCalendar = true },
-                                                onOpenLedger = { workspace = AppWorkspace.LEDGER },
                                                 onOpenSettings = { showSettings = true }
                                             )
                                         }
@@ -857,7 +837,6 @@ fun CadenceApp(
                         todayDateKey = uiState.todayDateKey,
                         use24HourFormat = uiState.preferences.use24HourFormat,
                         blocksForDateProvider = viewModel::blocksForDate,
-                        ledgerReminders = ledgerState.reminders,
                         onDismiss = { showAlertCalendar = false },
                         onJumpToDate = { dateKey ->
                             viewModel.selectDate(dateKey)
@@ -869,10 +848,6 @@ fun CadenceApp(
                                 defaultStartMinutes = block.startMinutes,
                                 defaultEndMinutes = block.endMinutes
                             )
-                        },
-                        onOpenLedgerReminders = {
-                            workspace = AppWorkspace.LEDGER
-                            ledgerTab = LedgerDestination.REMINDERS
                         }
                     )
                 }
@@ -1042,7 +1017,7 @@ private fun MandatoryPermissionsGate(
                 PermissionGateCard(
                     icon = Icons.Default.NotificationsActive,
                     title = "1. Notifications (Mandatory)",
-                    subtitle = "Required to display routine & ledger alerts on lock screen",
+                    subtitle = "Required to display scheduled alerts on lock screen",
                     granted = hasNotificationPermission,
                     buttonLabel = if (notifPromptAttempts >= 2) "Open App Settings" else "Allow Notifications",
                     onGrantClick = onRequestNotifications,

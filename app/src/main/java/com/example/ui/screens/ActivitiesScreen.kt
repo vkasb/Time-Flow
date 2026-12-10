@@ -22,7 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.AlarmOn
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -81,13 +81,11 @@ fun ActivitiesScreen(
     onStartBlockForTag: (TagEntity) -> Unit,
     onSaveTag: (id: String?, name: String, emoji: String, colorHex: String) -> Unit,
     onDeleteTag: (TagEntity) -> Unit,
-    onOpenLedger: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
-    var overflowExpanded by remember { mutableStateOf(false) }
     var editingTag by remember { mutableStateOf<TagEntity?>(null) }
 
     val filteredTags = remember(uiState.tags, searchQuery) {
@@ -126,42 +124,11 @@ fun ActivitiesScreen(
                 )
 
                 CadenceTopActionButton(
-                    icon = Icons.Default.AccountBalanceWallet,
-                    contentDescription = "Open Hisab Book",
-                    onClick = onOpenLedger,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.testTag("activities_open_ledger_button")
+                    icon = Icons.Default.MoreVert,
+                    contentDescription = "Open Settings",
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("activities_overflow_button")
                 )
-
-                Box {
-                    CadenceTopActionButton(
-                        icon = Icons.Default.MoreVert,
-                        contentDescription = "More options",
-                        onClick = { overflowExpanded = true },
-                        modifier = Modifier.testTag("activities_overflow_button")
-                    )
-                    DropdownMenu(
-                        expanded = overflowExpanded,
-                        onDismissRequest = { overflowExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Hisab Ledger Book") },
-                            leadingIcon = { Icon(Icons.Default.AccountBalanceWallet, contentDescription = null) },
-                            onClick = {
-                                overflowExpanded = false
-                                onOpenLedger()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Settings") },
-                            leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                            onClick = {
-                                overflowExpanded = false
-                                onOpenSettings()
-                            }
-                        )
-                    }
-                }
             }
         )
 
@@ -194,8 +161,8 @@ fun ActivitiesScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 104.dp),
-            verticalArrangement = Arrangement.spacedBy(11.dp)
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 100.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             if (filteredTags.isEmpty()) {
                 item(key = "activities_empty") {

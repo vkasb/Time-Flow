@@ -3,11 +3,13 @@ package com.example.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AnalyticsPeriod
 import com.example.data.AnalyticsSnapshot
 import com.example.data.BlockCompletionEntity
 import com.example.data.BlockStatus
 import com.example.data.CadenceDatabase
 import com.example.data.CadenceRepository
+import com.example.data.CustomReminderEntity
 import com.example.data.DayTemplateUiModel
 import com.example.data.PreferencesRepository
 import com.example.data.RepeatType
@@ -77,6 +79,9 @@ data class CadenceUiState(
     val selectedDayFreeMinutes: Int = 1440,
     val selectedDayCompletedCount: Int = 0,
     val templates: List<DayTemplateUiModel> = emptyList(),
+    val customReminders: List<CustomReminderEntity> = emptyList(),
+    val selectedAnalyticsPeriod: AnalyticsPeriod = AnalyticsPeriod.DAILY,
+    val periodAnalytics: AnalyticsSnapshot = AnalyticsSnapshot(),
     val todayAnalytics: AnalyticsSnapshot = AnalyticsSnapshot(),
     val selectedDayAnalytics: AnalyticsSnapshot = AnalyticsSnapshot(),
     val sevenDayAnalytics: AnalyticsSnapshot = AnalyticsSnapshot(),
@@ -94,6 +99,7 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
     val alertEngine = AlertEngine.getInstance(application)
 
     private val _selectedDateKey = MutableStateFlow(DateTimeUtils.todayDateKey())
+    private val _selectedAnalyticsPeriod = MutableStateFlow(AnalyticsPeriod.DAILY)
     private val _clockTick = MutableStateFlow(
         Triple(
             DateTimeUtils.todayDateKey(),
@@ -110,27 +116,96 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
         val blocks: List<TimeBlockEntity>,
         val completions: List<BlockCompletionEntity>,
         val templates: List<DayTemplateUiModel>,
+        val customReminders: List<CustomReminderEntity>,
         val prefs: UserPreferences
+    )
+
+    private data class AnalyticsBundle(
+        val period: AnalyticsPeriod,
+        val periodAnalytics: AnalyticsSnapshot,
+        val todayAnalytics: AnalyticsSnapshot,
+        val selectedDayAnalytics: AnalyticsSnapshot,
+        val sevenDayAnalytics: AnalyticsSnapshot
     )
 
     private val coreDataFlow = combine(
         repository.tagsFlow,
         repository.blocksFlow,
         repository.completionsFlow,
-        repository.templatesFlow,
+        combine(repository.templatesFlow, repository.customRemindersFlow) { t, r -> t to r },
         preferencesRepository.preferencesFlow
-    ) { tags, blocks, completions, templates, prefs ->
-        CoreDataBundle(tags, blocks, completions, templates, prefs)
+    ) { tags, blocks, completions, templatesAndReminders, prefs ->
+        CoreDataBundle(
+            tags = tags,
+            blocks = blocks,
+            completions = completions,
+            templates = templatesAndReminders.first,
+            customReminders = templatesAndReminders.second,
+            prefs = prefs
+        )
+    }
+
+    private val analyticsFlow = combine(
+        coreDataFlow,
+        _selectedDateKey,
+        _selectedAnalyticsPeriod
+    ) { core, selectedDate, period ->
+        val completedIds = core.completions.map { it.id }.toSet()
+        val todayKey = DateTimeUtils.todayDateKey()
+        val todaySnap = repository.computePeriodAnalytics(
+            period = AnalyticsPeriod.DAILY,
+            anchorDateKey = todayKey,
+            allBlocks = core.blocks,
+            tags = core.tags,
+            completedIds = completedIds
+        )
+        val selectedDaySnap = if (selectedDate == todayKey) {
+            todaySnap
+        } else {
+            repository.computePeriodAnalytics(
+                period = AnalyticsPeriod.DAILY,
+                anchorDateKey = selectedDate,
+                allBlocks = core.blocks,
+                tags = core.tags,
+                completedIds = completedIds
+            )
+        }
+        val weeklySnap = repository.computePeriodAnalytics(
+            period = AnalyticsPeriod.WEEKLY,
+            anchorDateKey = selectedDate,
+            allBlocks = core.blocks,
+            tags = core.tags,
+            completedIds = completedIds
+        )
+        val activePeriodSnap = when (period) {
+            AnalyticsPeriod.DAILY -> selectedDaySnap
+            AnalyticsPeriod.WEEKLY -> weeklySnap
+            else -> repository.computePeriodAnalytics(
+                period = period,
+                anchorDateKey = selectedDate,
+                allBlocks = core.blocks,
+                tags = core.tags,
+                completedIds = completedIds
+            )
+        }
+        AnalyticsBundle(
+            period = period,
+            periodAnalytics = activePeriodSnap,
+            todayAnalytics = todaySnap,
+            selectedDayAnalytics = selectedDaySnap,
+            sevenDayAnalytics = weeklySnap
+        )
     }
 
     val uiState: StateFlow<CadenceUiState> = combine(
         coreDataFlow,
         _selectedDateKey,
         _clockTick,
-        _focusTimer,
-        combine(_activeAlertBanner, _statusMessage) { banner, msg -> banner to msg }
-    ) { core, selectedDate, clock, focusTimer, transient ->
+        analyticsFlow,
+        combine(_focusTimer, _activeAlertBanner, _statusMessage) { f, b, m -> Triple(f, b, m) }
+    ) { core, selectedDate, clock, analytics, transient ->
         val (todayKey, nowMins, nowSecs) = clock
+        val (focusTimer, banner, statusMsg) = transient
         val tagsById = core.tags.associateBy { it.id }
         val completedIds = core.completions.map { it.id }.toSet()
 
@@ -155,29 +230,6 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
         val upcomingBlock = blockItems.firstOrNull { it.status == BlockStatus.UPCOMING }
         val dayScheduled = repository.computeMergedScheduledMinutes(selectedBlocks)
         val dayCompleted = blockItems.count { it.isCompleted }
-
-        val todayAnalytics = repository.computeAnalytics(
-            dateKeys = listOf(todayKey),
-            allBlocks = core.blocks,
-            tags = core.tags,
-            completedIds = completedIds
-        )
-        val selectedDayAnalytics = if (selectedDate == todayKey) {
-            todayAnalytics
-        } else {
-            repository.computeAnalytics(
-                dateKeys = listOf(selectedDate),
-                allBlocks = core.blocks,
-                tags = core.tags,
-                completedIds = completedIds
-            )
-        }
-        val sevenDayAnalytics = repository.computeAnalytics(
-            dateKeys = DateTimeUtils.last7DateKeys(selectedDate),
-            allBlocks = core.blocks,
-            tags = core.tags,
-            completedIds = completedIds
-        )
         val standaloneBlocks = core.blocks.filter { it.sourceTemplateId == null }
 
         CadenceUiState(
@@ -196,13 +248,16 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
             selectedDayFreeMinutes = (1440 - dayScheduled).coerceAtLeast(0),
             selectedDayCompletedCount = dayCompleted,
             templates = core.templates,
-            todayAnalytics = todayAnalytics,
-            selectedDayAnalytics = selectedDayAnalytics,
-            sevenDayAnalytics = sevenDayAnalytics,
+            customReminders = core.customReminders,
+            selectedAnalyticsPeriod = analytics.period,
+            periodAnalytics = analytics.periodAnalytics,
+            todayAnalytics = analytics.todayAnalytics,
+            selectedDayAnalytics = analytics.selectedDayAnalytics,
+            sevenDayAnalytics = analytics.sevenDayAnalytics,
             preferences = core.prefs,
             focusTimer = focusTimer,
-            activeAlertBanner = transient.first,
-            statusMessage = transient.second
+            activeAlertBanner = banner,
+            statusMessage = statusMsg
         )
     }.stateIn(
         scope = viewModelScope,
@@ -392,6 +447,112 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
         }
+
+        // Foreground check for Custom Reminders
+        state.customReminders.forEach { reminder ->
+            if (!reminder.reminderEnabled || reminder.isCompleted) return@forEach
+            if (!repository.occursOnReminderDate(reminder, todayKey)) return@forEach
+
+            val preMins = reminder.preAlarmMinutes.coerceAtLeast(0)
+            if (preMins > 0) {
+                val preMinOfDay = reminder.timeMinutes - preMins
+                if (preMinOfDay >= 0 && nowMins == preMinOfDay) {
+                    val key = "crem_pre_${reminder.id}_${todayKey}_$preMinOfDay"
+                    if (!ActiveAlertStore.isAlertAcknowledged(appContext, key) &&
+                        alertEngine.markAlertFiredIfNew(key)
+                    ) {
+                        val msg = alertEngine.resolveBlockAnnouncementText(
+                            title = reminder.title,
+                            isPreAlarm = true,
+                            preAlarmMinutes = preMins,
+                            language = voiceLang,
+                            blockCustomVoiceMessage = reminder.customVoiceMessage,
+                            globalDefaultVoiceMessage = prefs.defaultVoiceMessage,
+                            speakTimeAfterAlert = prefs.speakTimeAfterAlert,
+                            use24HourFormat = prefs.use24HourFormat
+                        )
+                        val record = ActiveAlertRecord(
+                            alertId = key,
+                            notifId = kotlin.math.abs(key.hashCode()) % 800_000 + 10_000,
+                            title = reminder.title,
+                            subtitle = "Reminder in ${preMins}m",
+                            body = reminder.notes.ifBlank { msg },
+                            emoji = reminder.emoji,
+                            customToneUri = reminder.customToneUri,
+                            isLedgerReminder = false,
+                            isPreAlarm = true,
+                            preAlarmMinutes = preMins,
+                            soundEnabled = reminder.alertSound,
+                            vibrateEnabled = reminder.alertVibrate,
+                            notificationEnabled = reminder.alertNotification,
+                            voiceEnabled = reminder.alertVoice,
+                            customSpoken = msg,
+                            customVoiceMessage = reminder.customVoiceMessage,
+                            builtInToneId = reminder.builtInToneId,
+                            isSnooze = false,
+                            triggeredAtMillis = System.currentTimeMillis(),
+                            acknowledged = false
+                        )
+                        ActiveAlertStore.triggerAndPersistAlert(appContext, record)
+                        _activeAlertBanner.value = ActiveAlertBanner(
+                            id = key,
+                            title = "Reminder in ${preMins}m",
+                            message = msg,
+                            emoji = reminder.emoji,
+                            isPreAlarm = true
+                        )
+                    }
+                }
+            }
+
+            if (nowMins == reminder.timeMinutes) {
+                val key = "crem_${reminder.id}_${todayKey}_${reminder.timeMinutes}"
+                if (!ActiveAlertStore.isAlertAcknowledged(appContext, key) &&
+                    alertEngine.markAlertFiredIfNew(key)
+                ) {
+                    val msg = alertEngine.resolveBlockAnnouncementText(
+                        title = reminder.title,
+                        isPreAlarm = false,
+                        preAlarmMinutes = 0,
+                        language = voiceLang,
+                        blockCustomVoiceMessage = reminder.customVoiceMessage,
+                        globalDefaultVoiceMessage = prefs.defaultVoiceMessage,
+                        speakTimeAfterAlert = prefs.speakTimeAfterAlert,
+                        use24HourFormat = prefs.use24HourFormat
+                    )
+                    val record = ActiveAlertRecord(
+                        alertId = key,
+                        notifId = kotlin.math.abs(key.hashCode()) % 800_000 + 10_000,
+                        title = reminder.title,
+                        subtitle = "Custom Reminder",
+                        body = reminder.notes.ifBlank { msg },
+                        emoji = reminder.emoji,
+                        customToneUri = reminder.customToneUri,
+                        isLedgerReminder = false,
+                        isPreAlarm = false,
+                        preAlarmMinutes = 0,
+                        soundEnabled = reminder.alertSound,
+                        vibrateEnabled = reminder.alertVibrate,
+                        notificationEnabled = reminder.alertNotification,
+                        voiceEnabled = reminder.alertVoice,
+                        customSpoken = msg,
+                        customVoiceMessage = reminder.customVoiceMessage,
+                        builtInToneId = reminder.builtInToneId,
+                        isSnooze = false,
+                        triggeredAtMillis = System.currentTimeMillis(),
+                        acknowledged = false
+                    )
+                    ActiveAlertStore.triggerAndPersistAlert(appContext, record)
+                    _activeAlertBanner.value = ActiveAlertBanner(
+                        id = key,
+                        title = "Custom Reminder",
+                        message = msg,
+                        emoji = reminder.emoji,
+                        isPreAlarm = false
+                    )
+                }
+            }
+        }
     }
 
     fun blocksForDate(dateKey: String): List<TimeBlockEntity> {
@@ -409,6 +570,10 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
 
     fun jumpToToday() {
         _selectedDateKey.value = DateTimeUtils.todayDateKey()
+    }
+
+    fun selectAnalyticsPeriod(period: AnalyticsPeriod) {
+        _selectedAnalyticsPeriod.value = period
     }
 
     // --- Block Actions ---
@@ -434,6 +599,92 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
             RoutineAlarmScheduler.rescheduleAll(getApplication())
             showMessage("Deleted \"${block.title}\"")
         }
+    }
+
+    // --- Custom Reminder Actions ---
+    fun saveCustomReminder(reminder: CustomReminderEntity) {
+        viewModelScope.launch {
+            repository.saveCustomReminder(reminder)
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
+            showMessage("Saved reminder \"${reminder.title}\"")
+        }
+    }
+
+    fun duplicateCustomReminder(reminder: CustomReminderEntity) {
+        viewModelScope.launch {
+            repository.duplicateCustomReminder(reminder)
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
+            showMessage("Duplicated \"${reminder.title}\"")
+        }
+    }
+
+    fun deleteCustomReminder(reminder: CustomReminderEntity) {
+        viewModelScope.launch {
+            repository.deleteCustomReminder(reminder.id)
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
+            showMessage("Deleted reminder \"${reminder.title}\"")
+        }
+    }
+
+    fun toggleCustomReminderEnabled(reminder: CustomReminderEntity) {
+        viewModelScope.launch {
+            repository.toggleCustomReminderEnabled(reminder)
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
+            showMessage(
+                if (reminder.reminderEnabled) "Reminder paused" else "Reminder active"
+            )
+        }
+    }
+
+    fun toggleCustomReminderCompleted(reminder: CustomReminderEntity) {
+        viewModelScope.launch {
+            repository.toggleCustomReminderCompleted(reminder)
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
+        }
+    }
+
+    fun testCustomReminderAlert(reminder: CustomReminderEntity) {
+        val prefs = uiState.value.preferences
+        val tone = reminder.builtInToneId
+            .takeIf { it.isNotBlank() }
+            ?.let { AlertTone.fromId(it) }
+            ?: prefs.selectedTone
+        val spoken = alertEngine.resolveBlockAnnouncementText(
+            title = reminder.title,
+            isPreAlarm = false,
+            preAlarmMinutes = 0,
+            language = prefs.voiceLanguage,
+            blockCustomVoiceMessage = reminder.customVoiceMessage,
+            globalDefaultVoiceMessage = prefs.defaultVoiceMessage,
+            speakTimeAfterAlert = prefs.speakTimeAfterAlert,
+            use24HourFormat = prefs.use24HourFormat
+        )
+        alertEngine.triggerBlockAlert(
+            title = reminder.title,
+            isPreAlarm = false,
+            preAlarmMinutes = 0,
+            chimeEnabled = reminder.alertSound && (prefs.chimeEnabled || reminder.builtInToneId.isNotBlank()),
+            vibrate = reminder.alertVibrate,
+            notification = reminder.alertNotification,
+            voiceEnabled = reminder.alertVoice && prefs.voiceAlertEnabled,
+            voiceLanguage = prefs.voiceLanguage,
+            alertTone = tone,
+            preferredVoiceName = prefs.preferredVoiceName,
+            systemRingtoneEnabled = reminder.alertSound && (reminder.customToneUri.isNotBlank() || prefs.systemRingtoneEnabled),
+            systemRingtoneUri = reminder.customToneUri.ifBlank { prefs.systemRingtoneUri },
+            flashEnabled = prefs.flashAlertEnabled,
+            customToneUriOverride = reminder.customToneUri,
+            customSpoken = spoken,
+            customBody = reminder.notes.ifBlank { spoken },
+            customNotifTitle = "${reminder.emoji} ${reminder.title}"
+        )
+        _activeAlertBanner.value = ActiveAlertBanner(
+            id = "test_crem_${System.currentTimeMillis()}",
+            title = "Reminder Preview",
+            message = spoken,
+            emoji = reminder.emoji,
+            isPreAlarm = true
+        )
     }
 
     fun toggleBlockCompletion(item: TimelineItem.BlockItem) {

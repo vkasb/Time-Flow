@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Cadence"
+rootProject.name = "Time Flow"
 
 include(":app")

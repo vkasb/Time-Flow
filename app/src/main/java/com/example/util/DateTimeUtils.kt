@@ -193,6 +193,64 @@ object DateTimeUtils {
         return (-6..0).map { offset -> addDays(endDateKey, offset) }
     }
 
+    fun dateKeysInLastDays(endDateKey: String = todayDateKey(), daysCount: Int): List<String> {
+        val count = daysCount.coerceAtLeast(1)
+        return (-(count - 1)..0).map { offset -> addDays(endDateKey, offset) }
+    }
+
+    data class MonthDateRange(
+        val shortLabel: String,
+        val fullLabel: String,
+        val dateKeys: List<String>,
+        val isCurrentMonth: Boolean
+    )
+
+    fun monthRangesEndingAt(endDateKey: String = todayDateKey(), monthCount: Int): List<MonthDateRange> {
+        val count = monthCount.coerceAtLeast(1)
+        val endCal = dateKeyToCalendar(endDateKey)
+        val endYear = endCal.get(Calendar.YEAR)
+        val endMonth = endCal.get(Calendar.MONTH)
+        val endDayOfMonth = endCal.get(Calendar.DAY_OF_MONTH)
+        val monthShortFmt = SimpleDateFormat("MMM", Locale.getDefault())
+        val monthFullFmt = SimpleDateFormat("MMM yyyy", Locale.getDefault())
+
+        return (-(count - 1)..0).map { offset ->
+            val monthCal = dateKeyToCalendar(endDateKey).apply {
+                set(Calendar.DAY_OF_MONTH, 1)
+                add(Calendar.MONTH, offset)
+            }
+            val year = monthCal.get(Calendar.YEAR)
+            val month = monthCal.get(Calendar.MONTH)
+            val isTargetEndMonth = (year == endYear && month == endMonth)
+            val maxDay = if (isTargetEndMonth) {
+                endDayOfMonth.coerceAtMost(monthCal.getActualMaximum(Calendar.DAY_OF_MONTH))
+            } else {
+                monthCal.getActualMaximum(Calendar.DAY_OF_MONTH)
+            }
+            val keys = (1..maxDay).map { day ->
+                String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day)
+            }
+            MonthDateRange(
+                shortLabel = monthShortFmt.format(monthCal.time),
+                fullLabel = monthFullFmt.format(monthCal.time),
+                dateKeys = keys,
+                isCurrentMonth = isTargetEndMonth
+            )
+        }
+    }
+
+    fun formatMonthDayShort(dateKey: String): String {
+        val cal = dateKeyToCalendar(dateKey)
+        val fmt = SimpleDateFormat("d MMM", Locale.getDefault())
+        return fmt.format(cal.time)
+    }
+
+    fun formatMonthYear(dateKey: String): String {
+        val cal = dateKeyToCalendar(dateKey)
+        val fmt = SimpleDateFormat("MMM yyyy", Locale.getDefault())
+        return fmt.format(cal.time)
+    }
+
     fun dateStripKeys(centerDateKey: String): List<String> {
         return (-3..3).map { offset -> addDays(centerDateKey, offset) }
     }

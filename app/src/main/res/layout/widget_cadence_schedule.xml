@@ -86,7 +86,7 @@
         android:paddingTop="6dp"
         android:paddingRight="10dp"
         android:paddingBottom="6dp"
-        android:text="Next: Open Cadence to plan your day"
+        android:text="Next: Open Time Flow to plan your day"
         android:textColor="#1E293B"
         android:textSize="12sp" />
 

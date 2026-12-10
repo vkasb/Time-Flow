@@ -20,6 +20,7 @@ class CadenceRepository(
     val tagsFlow: Flow<List<TagEntity>> = dao.observeTags()
     val blocksFlow: Flow<List<TimeBlockEntity>> = dao.observeAllBlocks()
     val completionsFlow: Flow<List<BlockCompletionEntity>> = dao.observeAllCompletions()
+    val customRemindersFlow: Flow<List<CustomReminderEntity>> = dao.observeCustomReminders()
     val templatesFlow: Flow<List<DayTemplateUiModel>> = dao.observeTemplates().map { entities ->
         entities.map { entity ->
             DayTemplateUiModel(
@@ -68,6 +69,46 @@ class CadenceRepository(
     suspend fun deleteBlock(blockId: String) {
         dao.deleteCompletionsForBlock(blockId)
         dao.deleteBlockById(blockId)
+    }
+
+    // --- Custom Reminder CRUD ---
+    suspend fun saveCustomReminder(reminder: CustomReminderEntity) = dao.upsertCustomReminder(reminder)
+
+    suspend fun duplicateCustomReminder(reminder: CustomReminderEntity) {
+        val copy = reminder.copy(
+            id = UUID.randomUUID().toString(),
+            title = "${reminder.title} (Copy)",
+            isCompleted = false,
+            createdAt = System.currentTimeMillis()
+        )
+        dao.upsertCustomReminder(copy)
+    }
+
+    suspend fun deleteCustomReminder(reminderId: String) = dao.deleteCustomReminderById(reminderId)
+
+    suspend fun toggleCustomReminderEnabled(reminder: CustomReminderEntity) {
+        dao.upsertCustomReminder(reminder.copy(reminderEnabled = !reminder.reminderEnabled))
+    }
+
+    suspend fun toggleCustomReminderCompleted(reminder: CustomReminderEntity) {
+        dao.upsertCustomReminder(reminder.copy(isCompleted = !reminder.isCompleted))
+    }
+
+    fun occursOnReminderDate(reminder: CustomReminderEntity, targetDateKey: String): Boolean {
+        return when (reminder.parsedRepeatType()) {
+            RepeatType.ONE_TIME -> reminder.dateKey == targetDateKey
+            RepeatType.DAILY -> DateTimeUtils.daysBetween(reminder.dateKey, targetDateKey) >= 0
+            RepeatType.WEEKLY -> {
+                val daysDiff = DateTimeUtils.daysBetween(reminder.dateKey, targetDateKey)
+                val dow = DateTimeUtils.dayOfWeekIso(targetDateKey)
+                daysDiff >= 0 && reminder.parsedWeeklyDays().contains(dow)
+            }
+            RepeatType.CUSTOM_INTERVAL -> {
+                val daysDiff = DateTimeUtils.daysBetween(reminder.dateKey, targetDateKey)
+                val interval = reminder.intervalDays.coerceAtLeast(1)
+                daysDiff >= 0 && (daysDiff % interval == 0)
+            }
+        }
     }
 
     suspend fun toggleBlockCompletion(blockId: String, dateKey: String, currentlyCompleted: Boolean) {
@@ -400,14 +441,16 @@ class CadenceRepository(
         } else null
 
         val result = mutableListOf<TimelineItem>()
-        var previousEnd = -1
+        var cursor = 0
 
         blocks.forEach { block ->
-            if (previousEnd >= 0 && block.startMinutes - previousEnd >= 10) {
+            val clampedStart = block.startMinutes.coerceIn(0, 1440)
+            val clampedEnd = block.endMinutes.coerceIn(clampedStart, 1440)
+            if (clampedStart > cursor) {
                 result.add(
                     TimelineItem.FreeGapItem(
-                        startMinutes = previousEnd,
-                        endMinutes = block.startMinutes
+                        startMinutes = cursor,
+                        endMinutes = clampedStart
                     )
                 )
             }
@@ -459,7 +502,16 @@ class CadenceRepository(
                     remainingSeconds = remainingSec
                 )
             )
-            previousEnd = maxOf(previousEnd, block.endMinutes)
+            cursor = maxOf(cursor, clampedEnd)
+        }
+
+        if (cursor < 1440) {
+            result.add(
+                TimelineItem.FreeGapItem(
+                    startMinutes = cursor,
+                    endMinutes = 1440
+                )
+            )
         }
         return result
     }
@@ -488,8 +540,78 @@ class CadenceRepository(
         return total.coerceIn(0, 1440)
     }
 
+    fun computePeriodAnalytics(
+        period: AnalyticsPeriod,
+        anchorDateKey: String,
+        allBlocks: List<TimeBlockEntity>,
+        tags: List<TagEntity>,
+        completedIds: Set<String>
+    ): AnalyticsSnapshot {
+        val monthRanges = when (period) {
+            AnalyticsPeriod.HALF_YEARLY -> DateTimeUtils.monthRangesEndingAt(anchorDateKey, 6)
+            AnalyticsPeriod.YEARLY -> DateTimeUtils.monthRangesEndingAt(anchorDateKey, 12)
+            else -> emptyList()
+        }
+
+        val dateKeys: List<String> = when (period) {
+            AnalyticsPeriod.DAILY -> listOf(anchorDateKey)
+            AnalyticsPeriod.WEEKLY -> DateTimeUtils.last7DateKeys(anchorDateKey)
+            AnalyticsPeriod.MONTHLY -> DateTimeUtils.dateKeysInLastDays(anchorDateKey, 30)
+            AnalyticsPeriod.HALF_YEARLY,
+            AnalyticsPeriod.YEARLY -> monthRanges.flatMap { it.dateKeys }
+        }
+
+        val rangeLabel = when (period) {
+            AnalyticsPeriod.DAILY -> DateTimeUtils.formatShortDateWithYear(anchorDateKey)
+            AnalyticsPeriod.WEEKLY -> "${DateTimeUtils.formatMonthDayShort(dateKeys.first())} – ${DateTimeUtils.formatMonthDayShort(dateKeys.last())}"
+            AnalyticsPeriod.MONTHLY -> "30 Days · ${DateTimeUtils.formatMonthDayShort(dateKeys.first())} – ${DateTimeUtils.formatMonthDayShort(dateKeys.last())}"
+            AnalyticsPeriod.HALF_YEARLY -> "6 Months · ${monthRanges.first().shortLabel} – ${monthRanges.last().fullLabel}"
+            AnalyticsPeriod.YEARLY -> "12 Months · ${monthRanges.first().fullLabel} – ${monthRanges.last().fullLabel}"
+        }
+
+        return computeAnalyticsInternal(
+            period = period,
+            periodRangeLabel = rangeLabel,
+            dateKeys = dateKeys,
+            monthRanges = monthRanges,
+            anchorDateKey = anchorDateKey,
+            allBlocks = allBlocks,
+            tags = tags,
+            completedIds = completedIds
+        )
+    }
+
     fun computeAnalytics(
         dateKeys: List<String>,
+        allBlocks: List<TimeBlockEntity>,
+        tags: List<TagEntity>,
+        completedIds: Set<String>
+    ): AnalyticsSnapshot {
+        val period = if (dateKeys.size <= 1) AnalyticsPeriod.DAILY else AnalyticsPeriod.WEEKLY
+        val anchor = dateKeys.lastOrNull() ?: DateTimeUtils.todayDateKey()
+        val label = if (dateKeys.size <= 1) {
+            DateTimeUtils.formatShortDateWithYear(anchor)
+        } else {
+            "${DateTimeUtils.formatMonthDayShort(dateKeys.first())} – ${DateTimeUtils.formatMonthDayShort(dateKeys.last())}"
+        }
+        return computeAnalyticsInternal(
+            period = period,
+            periodRangeLabel = label,
+            dateKeys = dateKeys,
+            monthRanges = emptyList(),
+            anchorDateKey = anchor,
+            allBlocks = allBlocks,
+            tags = tags,
+            completedIds = completedIds
+        )
+    }
+
+    private fun computeAnalyticsInternal(
+        period: AnalyticsPeriod,
+        periodRangeLabel: String,
+        dateKeys: List<String>,
+        monthRanges: List<DateTimeUtils.MonthDateRange>,
+        anchorDateKey: String,
         allBlocks: List<TimeBlockEntity>,
         tags: List<TagEntity>,
         completedIds: Set<String>
@@ -501,24 +623,84 @@ class CadenceRepository(
         var totalScheduledMerged = 0
         var totalBlocksCount = 0
         var completedCount = 0
+        var activeDaysCount = 0
+        var weekdayScheduledMinutes = 0
+        var weekendScheduledMinutes = 0
+
+        var morningMins = 0     // 05:00 - 12:00 (300..720)
+        var afternoonMins = 0   // 12:00 - 17:00 (720..1020)
+        var eveningMins = 0     // 17:00 - 21:00 (1020..1260)
+        var nightMins = 0       // 21:00 - 05:00 (0..300 + 1260..1440)
+
+        var bestStreak = 0
+        var runningStreak = 0
+        val dayHasCompletion = mutableListOf<Boolean>()
+
         val dailyBars = mutableListOf<DailyBarStat>()
+        val dayStatsByKey = mutableMapOf<String, Triple<Int, Int, Int>>() // scheduled, completed, total
+        val dayTagMapByKey = mutableMapOf<String, Map<String, Int>>()
+
+        // For Daily 4-hour block buckets
+        val dailySlotScheduled = IntArray(6)
+        val dailySlotTags = Array(6) { mutableMapOf<String, Int>() }
 
         dateKeys.forEach { dk ->
             val dayBlocks = blocksForDate(allBlocks, dk)
-            totalBlocksCount += dayBlocks.size
-            completedCount += dayBlocks.count { b ->
+            val dayTotal = dayBlocks.size
+            val dayCompleted = dayBlocks.count { b ->
                 completedIds.contains(BlockCompletionEntity.makeId(b.id, dk))
+            }
+            totalBlocksCount += dayTotal
+            completedCount += dayCompleted
+
+            if (dayCompleted > 0) {
+                runningStreak++
+                if (runningStreak > bestStreak) bestStreak = runningStreak
+                dayHasCompletion.add(true)
+            } else {
+                runningStreak = 0
+                dayHasCompletion.add(false)
             }
 
             val dayScheduled = computeMergedScheduledMinutes(dayBlocks)
+            if (dayScheduled > 0) activeDaysCount++
             totalScheduledMerged += dayScheduled
+
+            val dow = DateTimeUtils.dayOfWeekIso(dk)
+            if (dow <= 5) {
+                weekdayScheduledMinutes += dayScheduled
+            } else {
+                weekendScheduledMinutes += dayScheduled
+            }
 
             val dayTagMap = mutableMapOf<String, Int>()
             dayBlocks.forEach { b ->
                 val resolvedTagId = if (tagsById.containsKey(b.tagId)) b.tagId else fallbackTag.id
                 tagTotals[resolvedTagId] = (tagTotals[resolvedTagId] ?: 0) + b.durationMinutes
                 dayTagMap[resolvedTagId] = (dayTagMap[resolvedTagId] ?: 0) + b.durationMinutes
+
+                val s = b.startMinutes.coerceIn(0, 1440)
+                val e = b.endMinutes.coerceIn(s, 1440)
+                morningMins += overlapMinutes(s, e, 300, 720)
+                afternoonMins += overlapMinutes(s, e, 720, 1020)
+                eveningMins += overlapMinutes(s, e, 1020, 1260)
+                nightMins += overlapMinutes(s, e, 0, 300) + overlapMinutes(s, e, 1260, 1440)
+
+                if (period == AnalyticsPeriod.DAILY && dk == anchorDateKey) {
+                    for (slotIdx in 0 until 6) {
+                        val slotStart = slotIdx * 240
+                        val slotEnd = slotStart + 240
+                        val ov = overlapMinutes(s, e, slotStart, slotEnd)
+                        if (ov > 0) {
+                            dailySlotScheduled[slotIdx] = (dailySlotScheduled[slotIdx] + ov).coerceAtMost(240)
+                            dailySlotTags[slotIdx][resolvedTagId] = (dailySlotTags[slotIdx][resolvedTagId] ?: 0) + ov
+                        }
+                    }
+                }
             }
+
+            dayStatsByKey[dk] = Triple(dayScheduled, dayCompleted, dayTotal)
+            dayTagMapByKey[dk] = dayTagMap
 
             dailyBars.add(
                 DailyBarStat(
@@ -536,6 +718,19 @@ class CadenceRepository(
             )
         }
 
+        // Current streak ending at last day (or yesterday if last day has 0 completions so far)
+        var currentStreak = 0
+        if (dayHasCompletion.isNotEmpty()) {
+            var idx = dayHasCompletion.lastIndex
+            if (!dayHasCompletion[idx] && idx > 0 && dayHasCompletion[idx - 1]) {
+                idx -= 1
+            }
+            while (idx >= 0 && dayHasCompletion[idx]) {
+                currentStreak++
+                idx--
+            }
+        }
+
         val totalTagSum = tagTotals.values.sum().coerceAtLeast(1)
         val tagStats = tagTotals.entries
             .filter { it.value > 0 }
@@ -549,17 +744,130 @@ class CadenceRepository(
                 )
             }
 
-        val totalCapacity = dateKeys.size * 1440
+        val totalTodSum = (morningMins + afternoonMins + eveningMins + nightMins).coerceAtLeast(1)
+        val timeOfDayStats = listOf(
+            TimeOfDayStat("Morning", "5 AM – 12 PM", "🌅", morningMins, (morningMins.toFloat() / totalTodSum) * 100f),
+            TimeOfDayStat("Afternoon", "12 PM – 5 PM", "☀️", afternoonMins, (afternoonMins.toFloat() / totalTodSum) * 100f),
+            TimeOfDayStat("Evening", "5 PM – 9 PM", "🌆", eveningMins, (eveningMins.toFloat() / totalTodSum) * 100f),
+            TimeOfDayStat("Night", "9 PM – 5 AM", "🌙", nightMins, (nightMins.toFloat() / totalTodSum) * 100f)
+        )
+
+        val trendBars: List<AnalyticsBucketBar> = when (period) {
+            AnalyticsPeriod.DAILY -> {
+                val labels = listOf("12a–4a", "4a–8a", "8a–12p", "12p–4p", "4p–8p", "8p–12a")
+                (0 until 6).map { idx ->
+                    val tagPairs = dailySlotTags[idx].entries
+                        .sortedByDescending { it.value }
+                        .map { (tid, mins) -> (tagsById[tid]?.colorHex ?: fallbackTag.colorHex) to mins }
+                    AnalyticsBucketBar(
+                        id = "slot_$idx",
+                        label = labels[idx],
+                        scheduledMinutes = dailySlotScheduled[idx],
+                        capacityMinutes = 240,
+                        completedBlocks = 0,
+                        totalBlocks = 0,
+                        isCurrent = false,
+                        tagMinutes = tagPairs
+                    )
+                }
+            }
+            AnalyticsPeriod.WEEKLY -> {
+                dailyBars.map { day ->
+                    val stats = dayStatsByKey[day.dateKey] ?: Triple(0, 0, 0)
+                    AnalyticsBucketBar(
+                        id = day.dateKey,
+                        label = day.shortDayLabel.take(3),
+                        scheduledMinutes = day.scheduledMinutes,
+                        capacityMinutes = 1440,
+                        completedBlocks = stats.second,
+                        totalBlocks = stats.third,
+                        isCurrent = day.dateKey == anchorDateKey,
+                        tagMinutes = day.tagMinutes
+                    )
+                }
+            }
+            AnalyticsPeriod.MONTHLY -> {
+                dailyBars.map { day ->
+                    val stats = dayStatsByKey[day.dateKey] ?: Triple(0, 0, 0)
+                    AnalyticsBucketBar(
+                        id = day.dateKey,
+                        label = DateTimeUtils.formatDayNumber(day.dateKey),
+                        scheduledMinutes = day.scheduledMinutes,
+                        capacityMinutes = 1440,
+                        completedBlocks = stats.second,
+                        totalBlocks = stats.third,
+                        isCurrent = day.dateKey == anchorDateKey,
+                        tagMinutes = day.tagMinutes
+                    )
+                }
+            }
+            AnalyticsPeriod.HALF_YEARLY,
+            AnalyticsPeriod.YEARLY -> {
+                monthRanges.mapIndexed { idx, mRange ->
+                    var mScheduled = 0
+                    var mCompleted = 0
+                    var mTotal = 0
+                    val mTags = mutableMapOf<String, Int>()
+                    mRange.dateKeys.forEach { dk ->
+                        val stats = dayStatsByKey[dk]
+                        if (stats != null) {
+                            mScheduled += stats.first
+                            mCompleted += stats.second
+                            mTotal += stats.third
+                        }
+                        dayTagMapByKey[dk]?.forEach { (tid, mins) ->
+                            mTags[tid] = (mTags[tid] ?: 0) + mins
+                        }
+                    }
+                    AnalyticsBucketBar(
+                        id = "month_${idx}_${mRange.shortLabel}",
+                        label = mRange.shortLabel,
+                        scheduledMinutes = mScheduled,
+                        capacityMinutes = (mRange.dateKeys.size * 1440).coerceAtLeast(1440),
+                        completedBlocks = mCompleted,
+                        totalBlocks = mTotal,
+                        isCurrent = mRange.isCurrentMonth,
+                        tagMinutes = mTags.entries
+                            .sortedByDescending { it.value }
+                            .map { (tid, mins) -> (tagsById[tid]?.colorHex ?: fallbackTag.colorHex) to mins }
+                    )
+                }
+            }
+        }
+
+        val peakBucket = trendBars.maxByOrNull { it.scheduledMinutes }
+        val totalCapacity = (dateKeys.size * 1440).coerceAtLeast(1440)
         val totalFree = (totalCapacity - totalScheduledMerged).coerceAtLeast(0)
+        val avgDaily = if (dateKeys.isNotEmpty()) totalScheduledMerged / dateKeys.size else 0
 
         return AnalyticsSnapshot(
+            period = period,
+            periodRangeLabel = periodRangeLabel,
             totalScheduledMinutes = totalScheduledMerged,
             totalFreeMinutes = totalFree,
+            totalCapacityMinutes = totalCapacity,
             totalBlocksCount = totalBlocksCount,
             completedBlocksCount = completedCount,
+            activeDaysCount = activeDaysCount,
+            totalDaysCount = dateKeys.size.coerceAtLeast(1),
+            currentStreakDays = currentStreak,
+            bestStreakDays = bestStreak,
+            avgDailyScheduledMinutes = avgDaily,
+            peakBucketLabel = if ((peakBucket?.scheduledMinutes ?: 0) > 0) peakBucket?.label ?: "—" else "—",
+            peakBucketMinutes = peakBucket?.scheduledMinutes ?: 0,
+            weekdayScheduledMinutes = weekdayScheduledMinutes,
+            weekendScheduledMinutes = weekendScheduledMinutes,
+            timeOfDayStats = timeOfDayStats,
             tagStats = tagStats,
-            dailyBars = dailyBars
+            dailyBars = dailyBars,
+            trendBars = trendBars
         )
+    }
+
+    private fun overlapMinutes(startA: Int, endA: Int, startB: Int, endB: Int): Int {
+        val s = maxOf(startA, startB)
+        val e = minOf(endA, endB)
+        return (e - s).coerceAtLeast(0)
     }
 
     // --- JSON Export & Import ---
@@ -568,15 +876,12 @@ class CadenceRepository(
         val blocks = dao.getAllBlocksSnapshot()
         val completions = dao.getAllCompletionsSnapshot()
         val templates = dao.getTemplatesSnapshot()
-        val ledgerParties = ledgerDao.getPartiesSnapshot()
-        val ledgerTxs = ledgerDao.getTransactionsSnapshot()
-        val ledgerReminders = ledgerDao.getRemindersSnapshot()
+        val customReminders = dao.getCustomRemindersSnapshot()
         val prefs = preferencesRepository.getSnapshot()
-        val itemAdapter = moshi.adapter(LedgerLineItemWrapper::class.java)
 
         val payload = CadenceBackupPayload(
-            schemaVersion = 2,
-            appName = "Cadence",
+            schemaVersion = 3,
+            appName = "Time Flow",
             exportedAt = System.currentTimeMillis(),
             tags = tags.map {
                 BackupTagDto(it.id, it.name, it.emoji, it.colorHex, it.isDefault, it.sortOrder)
@@ -621,43 +926,30 @@ class CadenceRepository(
                     createdAt = it.createdAt
                 )
             },
-            ledgerParties = ledgerParties.map {
-                BackupLedgerPartyDto(it.id, it.name, it.phone, it.category, it.notes, it.createdAt)
-            },
-            ledgerTransactions = ledgerTxs.map { tx ->
-                val items = try {
-                    itemAdapter.fromJson(tx.itemsJson)?.items ?: emptyList()
-                } catch (_: Exception) {
-                    emptyList()
-                }
-                BackupLedgerTransactionDto(
-                    id = tx.id,
-                    partyId = tx.partyId,
-                    type = tx.type,
-                    amount = tx.amount,
-                    title = tx.title,
-                    notes = tx.notes,
-                    dateKey = tx.dateKey,
-                    timeMinutes = tx.timeMinutes,
-                    items = items,
-                    createdAt = tx.createdAt
-                )
-            },
-            ledgerReminders = ledgerReminders.map {
-                BackupLedgerReminderDto(
-                    id = it.id,
-                    partyId = it.partyId,
-                    partyName = it.partyName,
-                    partyPhone = it.partyPhone,
-                    title = it.title,
-                    description = it.description,
-                    amount = it.amount,
-                    dateKey = it.dateKey,
-                    timeMinutes = it.timeMinutes,
-                    isCompleted = it.isCompleted,
-                    alertEnabled = it.alertEnabled,
-                    alertVoice = it.alertVoice,
-                    createdAt = it.createdAt
+            customReminders = customReminders.map { r ->
+                BackupCustomReminderDto(
+                    id = r.id,
+                    title = r.title,
+                    notes = r.notes,
+                    emoji = r.emoji,
+                    colorHex = r.colorHex,
+                    dateKey = r.dateKey,
+                    timeMinutes = r.timeMinutes,
+                    repeatType = r.repeatType,
+                    weeklyDaysCsv = r.weeklyDaysCsv,
+                    intervalDays = r.intervalDays,
+                    reminderEnabled = r.reminderEnabled,
+                    preAlarmMinutes = r.preAlarmMinutes,
+                    alertSound = r.alertSound,
+                    alertVibrate = r.alertVibrate,
+                    alertNotification = r.alertNotification,
+                    alertVoice = r.alertVoice,
+                    builtInToneId = r.builtInToneId,
+                    customToneUri = r.customToneUri,
+                    customToneTitle = r.customToneTitle,
+                    customVoiceMessage = r.customVoiceMessage,
+                    isCompleted = r.isCompleted,
+                    createdAt = r.createdAt
                 )
             },
             preferences = BackupPreferencesDto(
@@ -730,46 +1022,34 @@ class CadenceRepository(
                 )
             }
 
-            dao.replaceAllData(tags, blocks, completions, templates)
-
-            if (payload.ledgerParties.isNotEmpty() || payload.ledgerTransactions.isNotEmpty() || payload.ledgerReminders.isNotEmpty()) {
-                val itemAdapter = moshi.adapter(LedgerLineItemWrapper::class.java)
-                val lParties = payload.ledgerParties.map {
-                    LedgerPartyEntity(it.id, it.name, it.phone, it.category, it.notes, it.createdAt)
-                }
-                val lTxs = payload.ledgerTransactions.map { tx ->
-                    LedgerTransactionEntity(
-                        id = tx.id,
-                        partyId = tx.partyId,
-                        type = tx.type,
-                        amount = tx.amount,
-                        title = tx.title,
-                        notes = tx.notes,
-                        dateKey = tx.dateKey,
-                        timeMinutes = tx.timeMinutes,
-                        itemsJson = itemAdapter.toJson(LedgerLineItemWrapper(tx.items)),
-                        createdAt = tx.createdAt
-                    )
-                }
-                val lReminders = payload.ledgerReminders.map { r ->
-                    LedgerReminderEntity(
-                        id = r.id,
-                        partyId = r.partyId,
-                        partyName = r.partyName,
-                        partyPhone = r.partyPhone,
-                        title = r.title,
-                        description = r.description,
-                        amount = r.amount,
-                        dateKey = r.dateKey,
-                        timeMinutes = r.timeMinutes,
-                        isCompleted = r.isCompleted,
-                        alertEnabled = r.alertEnabled,
-                        alertVoice = r.alertVoice,
-                        createdAt = r.createdAt
-                    )
-                }
-                ledgerDao.replaceAllLedgerData(lParties, lTxs, lReminders)
+            val customReminders = payload.customReminders.map { r ->
+                CustomReminderEntity(
+                    id = r.id,
+                    title = r.title,
+                    notes = r.notes,
+                    emoji = r.emoji,
+                    colorHex = r.colorHex,
+                    dateKey = r.dateKey,
+                    timeMinutes = r.timeMinutes.coerceIn(0, 1439),
+                    repeatType = r.repeatType,
+                    weeklyDaysCsv = r.weeklyDaysCsv,
+                    intervalDays = r.intervalDays.coerceAtLeast(1),
+                    reminderEnabled = r.reminderEnabled,
+                    preAlarmMinutes = r.preAlarmMinutes.coerceAtLeast(0),
+                    alertSound = r.alertSound,
+                    alertVibrate = r.alertVibrate,
+                    alertNotification = r.alertNotification,
+                    alertVoice = r.alertVoice,
+                    builtInToneId = r.builtInToneId,
+                    customToneUri = r.customToneUri,
+                    customToneTitle = r.customToneTitle,
+                    customVoiceMessage = r.customVoiceMessage,
+                    isCompleted = r.isCompleted,
+                    createdAt = r.createdAt
+                )
             }
+
+            dao.replaceAllData(tags, blocks, completions, templates, customReminders)
 
             payload.preferences?.let { p ->
                 val mode = ThemeMode.entries.firstOrNull { it.name == p.themeMode } ?: ThemeMode.SYSTEM
@@ -783,9 +1063,9 @@ class CadenceRepository(
                 preferencesRepository.setDefaultVoiceMessage(p.defaultVoiceMessage)
             }
 
-            Result.success("Restored ${blocks.size} blocks, ${templates.size} templates, ${payload.ledgerParties.size} ledgers.")
+            Result.success("Restored ${blocks.size} blocks, ${templates.size} templates, ${customReminders.size} reminders.")
         } catch (e: Exception) {
-            Result.failure(IllegalArgumentException("Invalid Cadence JSON: ${e.localizedMessage ?: "Parse error"}"))
+            Result.failure(IllegalArgumentException("Invalid Time Flow JSON: ${e.localizedMessage ?: "Parse error"}"))
         }
     }
 

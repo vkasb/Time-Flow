@@ -8,7 +8,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.alarm.ActiveAlertStore
 import com.example.ui.CadenceApp
 import com.example.viewmodel.CadenceViewModel
-import com.example.viewmodel.LedgerViewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -17,11 +16,7 @@ class MainActivity : ComponentActivity() {
         ActiveAlertStore.restoreActiveAlertIfNeeded(this, launchScreen = true)
         setContent {
             val routineViewModel: CadenceViewModel = viewModel()
-            val ledgerViewModel: LedgerViewModel = viewModel()
-            CadenceApp(
-                viewModel = routineViewModel,
-                ledgerViewModel = ledgerViewModel
-            )
+            CadenceApp(viewModel = routineViewModel)
         }
     }
 

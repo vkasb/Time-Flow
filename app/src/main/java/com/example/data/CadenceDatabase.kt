@@ -13,11 +13,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TimeBlockEntity::class,
         BlockCompletionEntity::class,
         DayTemplateEntity::class,
+        CustomReminderEntity::class,
         LedgerPartyEntity::class,
         LedgerTransactionEntity::class,
         LedgerReminderEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class CadenceDatabase : RoomDatabase() {
@@ -102,6 +103,40 @@ abstract class CadenceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `custom_reminders` (
+                        `id` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `notes` TEXT NOT NULL,
+                        `emoji` TEXT NOT NULL,
+                        `colorHex` TEXT NOT NULL,
+                        `dateKey` TEXT NOT NULL,
+                        `timeMinutes` INTEGER NOT NULL,
+                        `repeatType` TEXT NOT NULL,
+                        `weeklyDaysCsv` TEXT NOT NULL,
+                        `intervalDays` INTEGER NOT NULL,
+                        `reminderEnabled` INTEGER NOT NULL,
+                        `preAlarmMinutes` INTEGER NOT NULL,
+                        `alertSound` INTEGER NOT NULL,
+                        `alertVibrate` INTEGER NOT NULL,
+                        `alertNotification` INTEGER NOT NULL,
+                        `alertVoice` INTEGER NOT NULL,
+                        `builtInToneId` TEXT NOT NULL,
+                        `customToneUri` TEXT NOT NULL,
+                        `customToneTitle` TEXT NOT NULL,
+                        `customVoiceMessage` TEXT NOT NULL,
+                        `isCompleted` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): CadenceDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -109,7 +144,7 @@ abstract class CadenceDatabase : RoomDatabase() {
                     CadenceDatabase::class.java,
                     "cadence_routine_db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { INSTANCE = it }
             }

@@ -2,16 +2,21 @@ package com.example.ui.screens
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,11 +26,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AlarmOn
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
@@ -55,10 +61,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,10 +97,14 @@ import com.example.ui.theme.MonoTimeStyle
 import com.example.ui.theme.parseHexColor
 import com.example.util.DateTimeUtils
 import com.example.viewmodel.CadenceUiState
+import kotlinx.coroutines.flow.first
+import kotlin.math.abs
 
 @Composable
 fun TimelineScreen(
     uiState: CadenceUiState,
+    shouldAutoCenterLive: Boolean = false,
+    onLiveBlockCentered: () -> Unit = {},
     onSelectDate: (String) -> Unit,
     onShiftDate: (Int) -> Unit,
     onJumpToToday: () -> Unit,
@@ -105,7 +118,6 @@ fun TimelineScreen(
     onOpenSaveTemplate: () -> Unit,
     onNavigateToTemplates: () -> Unit,
     onOpenAlertCalendar: () -> Unit,
-    onOpenLedger: () -> Unit,
     onOpenSettings: () -> Unit,
     onToggleMuteDate: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -114,7 +126,39 @@ fun TimelineScreen(
     val isDateMuted = uiState.preferences.isDateMuted(uiState.selectedDateKey)
     val use24h = uiState.preferences.use24HourFormat
     val dayTitle = DateTimeUtils.formatFriendlyDayTitle(uiState.selectedDateKey, uiState.todayDateKey)
-    var overflowExpanded by remember { mutableStateOf(false) }
+
+    val listState = rememberLazyListState()
+    val activeLiveIndex = remember(uiState.timelineItems) {
+        uiState.timelineItems.indexOfFirst {
+            it is TimelineItem.BlockItem && it.status == BlockStatus.ACTIVE
+        }
+    }
+
+    LaunchedEffect(shouldAutoCenterLive, activeLiveIndex, uiState.selectedDateKey, uiState.todayDateKey) {
+        if (!shouldAutoCenterLive || activeLiveIndex < 0 || uiState.selectedDateKey != uiState.todayDateKey) {
+            return@LaunchedEffect
+        }
+        snapshotFlow { listState.layoutInfo.viewportSize.height }
+            .first { it > 0 }
+
+        listState.scrollToItem(activeLiveIndex)
+        withFrameNanos { }
+
+        val layoutInfo = listState.layoutInfo
+        val viewportHeight = layoutInfo.viewportSize.height
+        val activeInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeLiveIndex }
+        if (viewportHeight > 0 && activeInfo != null) {
+            val desiredTop = ((viewportHeight - activeInfo.size) / 2).coerceAtLeast(0)
+            val delta = (activeInfo.offset - desiredTop).toFloat()
+            if (abs(delta) > 4f) {
+                listState.animateScrollBy(
+                    value = delta,
+                    animationSpec = tween(durationMillis = 360)
+                )
+            }
+        }
+        onLiveBlockCentered()
+    }
 
     val totalBlocks = uiState.selectedDayBlocks.size
     val totalMinutes = remember(uiState.selectedDayBlocks) {
@@ -152,13 +196,15 @@ fun TimelineScreen(
                     )
                 }
 
-                CadenceTopActionButton(
-                    icon = Icons.Default.AccountBalanceWallet,
-                    contentDescription = "Open Hisab Book",
-                    onClick = onOpenLedger,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.testTag("schedule_open_ledger_button")
-                )
+                if (uiState.selectedDayBlocks.isNotEmpty()) {
+                    CadenceTopActionButton(
+                        icon = Icons.Default.FastForward,
+                        contentDescription = "Quick shift blocks",
+                        onClick = onOpenQuickShift,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("schedule_quick_shift_button")
+                    )
+                }
 
                 CadenceTopActionButton(
                     icon = Icons.Default.CalendarMonth,
@@ -169,61 +215,20 @@ fun TimelineScreen(
                     modifier = Modifier.testTag("open_alert_calendar_button")
                 )
 
-                Box {
-                    CadenceTopActionButton(
-                        icon = Icons.Default.MoreVert,
-                        contentDescription = "Schedule options",
-                        onClick = { overflowExpanded = true },
-                        modifier = Modifier.testTag("schedule_overflow_button")
-                    )
-                    DropdownMenu(
-                        expanded = overflowExpanded,
-                        onDismissRequest = { overflowExpanded = false }
-                    ) {
-                        if (uiState.selectedDayBlocks.isNotEmpty()) {
-                            DropdownMenuItem(
-                                text = { Text("Quick Shift Blocks") },
-                                leadingIcon = { Icon(Icons.Default.FastForward, contentDescription = null) },
-                                onClick = {
-                                    overflowExpanded = false
-                                    onOpenQuickShift()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Save Day as Template") },
-                                leadingIcon = { Icon(Icons.Default.BookmarkAdd, contentDescription = null) },
-                                onClick = {
-                                    overflowExpanded = false
-                                    onOpenSaveTemplate()
-                                }
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text("Hisab Ledger Book") },
-                            leadingIcon = { Icon(Icons.Default.AccountBalanceWallet, contentDescription = null) },
-                            onClick = {
-                                overflowExpanded = false
-                                onOpenLedger()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Settings") },
-                            leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                            onClick = {
-                                overflowExpanded = false
-                                onOpenSettings()
-                            }
-                        )
-                    }
-                }
+                CadenceTopActionButton(
+                    icon = Icons.Default.MoreVert,
+                    contentDescription = "Open Settings",
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("schedule_overflow_button")
+                )
             }
         )
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             CadenceDateSwitcherBar(
                 dateLabel = DateTimeUtils.formatShortDateWithYear(uiState.selectedDateKey),
@@ -238,7 +243,7 @@ fun TimelineScreen(
             // 1-Tap Holiday / Mute Day Toggle Strip (Elevated Tonal Pill)
             Surface(
                 onClick = { onToggleMuteDate(uiState.selectedDateKey) },
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = if (isDateMuted) {
                     MaterialTheme.colorScheme.secondaryContainer
                 } else {
@@ -252,7 +257,7 @@ fun TimelineScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 11.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -312,19 +317,21 @@ fun TimelineScreen(
             }
         }
 
-        // Timeline Scroll List with Native Rail + Elevated M3 Cards
+        // Timeline Scroll List with Native Rail, Full 24h Empty Time & Elevated M3 Cards
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 12.dp, end = 14.dp, top = 2.dp, bottom = 112.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 104.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             if (uiState.timelineItems.isEmpty()) {
                 item(key = "empty_state") {
                     EmptyStateShowcaseCard(
                         icon = Icons.Default.Schedule,
+                        illustrationResId = R.drawable.img_empty_schedule_1796865121985,
                         title = "No Blocks Scheduled",
                         description = "Add a single independent block or apply one or more Templates to organize this day.",
-                        modifier = Modifier.padding(top = 8.dp)
+                        modifier = Modifier.padding(top = 4.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -360,6 +367,15 @@ fun TimelineScreen(
                             }
                         }
                     }
+                }
+                item(key = "full_day_empty_time") {
+                    ScheduleFreeGapRow(
+                        gap = TimelineItem.FreeGapItem(startMinutes = 0, endMinutes = 1440),
+                        use24h = use24h,
+                        isFirst = true,
+                        isLast = true,
+                        onFillGap = { onOpenNewBlock(0, 60) }
+                    )
                 }
             } else {
                 val lastIdx = uiState.timelineItems.lastIndex
@@ -402,6 +418,7 @@ fun TimelineScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ScheduleBlockRow(
     item: TimelineItem.BlockItem,
@@ -459,11 +476,7 @@ private fun ScheduleBlockRow(
         ElevatedCard(
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.elevatedCardColors(
-                containerColor = if (isActive) {
-                    MaterialTheme.colorScheme.surfaceContainerLowest
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLowest
-                }
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
             ),
             elevation = CardDefaults.elevatedCardElevation(
                 defaultElevation = if (isActive) 5.dp else 2.dp
@@ -492,52 +505,96 @@ private fun ScheduleBlockRow(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = 13.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    if (isActive) {
+                        // Horizontal accent line with centered LIVE capsule
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(2.dp)
+                                    .clip(RoundedCornerShape(1.dp))
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.22f),
+                                                MaterialTheme.colorScheme.secondary
+                                            )
+                                        )
+                                    )
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.testTag("live_capsule_${block.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White)
+                                    )
+                                    Text(
+                                        text = "LIVE",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color.White,
+                                        letterSpacing = 0.8.sp
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(2.dp)
+                                    .clip(RoundedCornerShape(1.dp))
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                MaterialTheme.colorScheme.secondary,
+                                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.22f)
+                                            )
+                                        )
+                                    )
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = pillColor,
+                            modifier = Modifier.weight(1f, fill = false)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = pillColor
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Text(text = pillEmoji, fontSize = 13.sp)
-                                    Text(
-                                        text = pillName,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            if (isActive) {
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = MaterialTheme.colorScheme.secondary
-                                ) {
-                                    Text(
-                                        text = "LIVE",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                    )
-                                }
+                                Text(text = pillEmoji, fontSize = 13.sp)
+                                Text(
+                                    text = pillName,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
 
@@ -611,59 +668,125 @@ private fun ScheduleBlockRow(
                         }
                     }
 
-                    if (block.title.isNotBlank() && !block.title.equals(pillName, ignoreCase = true)) {
-                        Text(
-                            text = block.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            textDecoration = if (item.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
-                            color = if (item.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow
+                    if (isActive) {
+                        val pctDone = (item.progressFraction.coerceIn(0f, 1f) * 100f).toInt()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = block.title.ifBlank { pillName },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    textDecoration = if (item.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+                                    color = if (item.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow
+                                    ) {
+                                        Text(
+                                            text = DateTimeUtils.formatDuration(block.durationMinutes),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                    ) {
+                                        Text(
+                                            text = "$pctDone% done",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                    if (block.sourceTemplateId != null) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                        ) {
+                                            Text(
+                                                text = "Template",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            LiveSquareCountdownTile(
+                                remainingSeconds = item.remainingSeconds,
+                                progressFraction = item.progressFraction,
+                                accentColor = MaterialTheme.colorScheme.primary,
+                                secondaryColor = MaterialTheme.colorScheme.secondary,
+                                onOpenFocus = onOpenFocus,
+                                modifier = Modifier
+                                    .size(92.dp)
+                                    .aspectRatio(1f)
+                                    .testTag("hero_focus_button")
+                            )
+                        }
+                    } else {
+                        if (block.title.isNotBlank() && !block.title.equals(pillName, ignoreCase = true)) {
                             Text(
-                                text = DateTimeUtils.formatDuration(block.durationMinutes),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                text = block.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                textDecoration = if (item.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+                                color = if (item.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
-                        if (block.sourceTemplateId != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                color = MaterialTheme.colorScheme.surfaceContainerLow
                             ) {
                                 Text(
-                                    text = "Template",
+                                    text = DateTimeUtils.formatDuration(block.durationMinutes),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
-                        }
-                    }
 
-                    if (isActive) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        LiveCountdownSlider(
-                            progressFraction = item.progressFraction,
-                            remainingSeconds = item.remainingSeconds,
-                            accentColor = MaterialTheme.colorScheme.primary,
-                            secondaryColor = MaterialTheme.colorScheme.secondary,
-                            onOpenFocus = onOpenFocus,
-                            modifier = Modifier.testTag("live_block_slider_${block.id}")
-                        )
+                            if (block.sourceTemplateId != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                ) {
+                                    Text(
+                                        text = "Template",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -672,135 +795,109 @@ private fun ScheduleBlockRow(
 }
 
 @Composable
-private fun LiveCountdownSlider(
-    progressFraction: Float,
+private fun LiveSquareCountdownTile(
     remainingSeconds: Int,
+    progressFraction: Float,
     accentColor: Color,
     secondaryColor: Color,
     onOpenFocus: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val countdownText = DateTimeUtils.formatCountdown(remainingSeconds)
+    val isLongHours = remainingSeconds >= 3600
     val animatedProgress by animateFloatAsState(
         targetValue = progressFraction.coerceIn(0f, 1f),
         animationSpec = tween(durationMillis = 450),
-        label = "live_block_slider_progress"
+        label = "square_countdown_progress"
     )
-    val trackBg = MaterialTheme.colorScheme.surfaceContainerHigh
-    val thumbInner = MaterialTheme.colorScheme.surfaceContainerLowest
-    val pct = (animatedProgress * 100f).toInt().coerceIn(0, 100)
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
-        modifier = modifier.fillMaxWidth()
+        onClick = onOpenFocus,
+        shape = RoundedCornerShape(18.dp),
+        color = secondaryColor.copy(alpha = 0.11f),
+        border = BorderStroke(1.5.dp, secondaryColor.copy(alpha = 0.45f)),
+        modifier = modifier
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 11.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "$pct% elapsed",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = accentColor,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val strokeWidth = 3.dp.toPx()
+                val pad = strokeWidth / 2f + 2.dp.toPx()
+                val arcSize = Size(size.width - pad * 2f, size.height - pad * 2f)
+                drawRoundRect(
+                    color = secondaryColor.copy(alpha = 0.10f),
+                    topLeft = Offset(pad, pad),
+                    size = arcSize,
+                    cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
                 )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = secondaryColor.copy(alpha = 0.14f)
-                    ) {
-                        Text(
-                            text = "⏳ ${DateTimeUtils.formatCountdown(remainingSeconds)}",
-                            style = MonoTimeStyle.copy(fontSize = 11.5.sp),
-                            color = secondaryColor,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = accentColor,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onOpenFocus)
-                            .testTag("hero_focus_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.PlayArrow,
-                                contentDescription = "Focus timer",
-                                tint = Color.White,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = "Focus",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
+                val barHeight = 4.dp.toPx()
+                val barWidth = (size.width - 18.dp.toPx()).coerceAtLeast(1f)
+                val barX = 9.dp.toPx()
+                val barY = size.height - 8.dp.toPx()
+                drawRoundRect(
+                    color = secondaryColor.copy(alpha = 0.18f),
+                    topLeft = Offset(barX, barY),
+                    size = Size(barWidth, barHeight),
+                    cornerRadius = CornerRadius(barHeight / 2f, barHeight / 2f)
+                )
+                if (animatedProgress > 0f) {
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(listOf(accentColor, secondaryColor)),
+                        topLeft = Offset(barX, barY),
+                        size = Size((barWidth * animatedProgress).coerceAtLeast(barHeight), barHeight),
+                        cornerRadius = CornerRadius(barHeight / 2f, barHeight / 2f)
+                    )
                 }
             }
 
-            Canvas(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(18.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
-                val trackHeight = 8.dp.toPx()
-                val thumbRadius = 7.5.dp.toPx()
-                val usableWidth = (size.width - thumbRadius * 2f).coerceAtLeast(1f)
-                val startX = thumbRadius
-                val centerY = size.height / 2f
-                val trackTop = centerY - trackHeight / 2f
-                val fillWidth = (usableWidth * animatedProgress).coerceIn(0f, usableWidth)
-
-                drawRoundRect(
-                    color = trackBg,
-                    topLeft = Offset(startX, trackTop),
-                    size = Size(usableWidth, trackHeight),
-                    cornerRadius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+                Text(
+                    text = "LEFT",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.9.sp),
+                    color = secondaryColor,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
                 )
-
-                if (fillWidth > 0f) {
-                    drawRoundRect(
-                        brush = Brush.horizontalGradient(listOf(accentColor, secondaryColor)),
-                        topLeft = Offset(startX, trackTop),
-                        size = Size(fillWidth.coerceAtLeast(trackHeight), trackHeight),
-                        cornerRadius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = countdownText,
+                    style = MonoTimeStyle.copy(
+                        fontSize = if (isLongHours) 14.5.sp else 21.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.3).sp
+                    ),
+                    color = secondaryColor,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = "Focus timer",
+                        tint = accentColor,
+                        modifier = Modifier.size(11.dp)
+                    )
+                    Text(
+                        text = "FOCUS",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, letterSpacing = 0.5.sp),
+                        color = accentColor,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1
                     )
                 }
-
-                val thumbCenter = Offset(startX + fillWidth, centerY)
-                drawCircle(color = secondaryColor, radius = thumbRadius, center = thumbCenter)
-                drawCircle(color = thumbInner, radius = thumbRadius * 0.42f, center = thumbCenter)
-                drawCircle(
-                    color = thumbInner,
-                    radius = thumbRadius,
-                    center = thumbCenter,
-                    style = Stroke(width = 1.5.dp.toPx())
-                )
+                Spacer(modifier = Modifier.height(4.dp))
             }
         }
     }
@@ -819,12 +916,24 @@ private fun ScheduleFreeGapRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = DateTimeUtils.formatMinutesOfDay(gap.startMinutes, use24h).lowercase(),
-            style = MonoTimeStyle.copy(fontSize = 11.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-            modifier = Modifier.width(58.dp)
-        )
+        Column(
+            modifier = Modifier.width(58.dp),
+            horizontalAlignment = Alignment.End
+        ) {
+            Text(
+                text = DateTimeUtils.formatMinutesOfDay(gap.startMinutes, use24h).lowercase(),
+                style = MonoTimeStyle.copy(fontSize = 11.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+            Text(
+                text = DateTimeUtils.formatMinutesOfDay(gap.endMinutes, use24h).lowercase(),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
+                maxLines = 1
+            )
+        }
 
         TimelineNodeColumn(
             nodeColor = MaterialTheme.colorScheme.outlineVariant,
@@ -835,35 +944,47 @@ private fun ScheduleFreeGapRow(
 
         Surface(
             onClick = onFillGap,
-            shape = RoundedCornerShape(15.dp),
+            shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
+                .weight(1f)
+                .testTag("empty_time_slot_${gap.startMinutes}_${gap.endMinutes}")
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 13.dp, vertical = 11.dp),
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Text(
-                        text = "Free · ${DateTimeUtils.formatDuration(gap.durationMinutes)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Text(text = "⏳", fontSize = 14.sp)
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = "Empty Time",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = DateTimeUtils.formatDuration(gap.durationMinutes),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                        )
+                    }
                 }
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
                 ) {
                     Text(
-                        text = "+ Add",
+                        text = "+ Fill",
                         style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )

@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import com.example.MainActivity
 import com.example.data.CadenceDatabase
+import com.example.data.CustomReminderEntity
 import com.example.data.PreferencesRepository
 import com.example.data.RepeatType
 import com.example.data.TimeBlockEntity
@@ -43,6 +44,7 @@ object RoutineAlarmScheduler {
     const val EXTRA_EMOJI = "extra_emoji"
     const val EXTRA_IS_SNOOZE = "extra_is_snooze"
     const val EXTRA_CUSTOM_VOICE_MESSAGE = "extra_custom_voice_message"
+    const val EXTRA_BUILT_IN_TONE_ID = "extra_built_in_tone_id"
 
     private const val PREFS_NAME = "cadence_scheduled_alarms"
     private const val KEY_REQUEST_CODES = "request_codes"
@@ -104,7 +106,7 @@ object RoutineAlarmScheduler {
 
                 val db = CadenceDatabase.getInstance(appContext)
                 val blocks = db.cadenceDao().getAllBlocksSnapshot()
-                val ledgerReminders = db.ledgerDao().getRemindersSnapshot()
+                val customReminders = db.cadenceDao().getCustomRemindersSnapshot()
                 val userPrefs = PreferencesRepository(appContext).getSnapshot()
 
                 val nowMillis = System.currentTimeMillis()
@@ -192,39 +194,79 @@ object RoutineAlarmScheduler {
                     }
                 }
 
-                // 2. Schedule Pending Ledger Payment Reminders
-                ledgerReminders.forEach { reminder ->
-                    if (reminder.isCompleted || !reminder.alertEnabled) return@forEach
-                    val cal = DateTimeUtils.dateKeyToCalendar(reminder.dateKey).apply {
-                        set(Calendar.HOUR_OF_DAY, (reminder.timeMinutes / 60).coerceIn(0, 23))
-                        set(Calendar.MINUTE, (reminder.timeMinutes % 60).coerceIn(0, 59))
-                        set(Calendar.SECOND, 0)
-                        set(Calendar.MILLISECOND, 0)
-                    }
-                    val trigger = cal.timeInMillis
-                    if (trigger > nowMillis + 2_000L) {
-                        val dedupKey = "lrem_${reminder.id}_${reminder.dateKey}_${reminder.timeMinutes}"
-                        val reqCode = stableRequestCode("lrem_${reminder.id}_${reminder.dateKey}_${reminder.timeMinutes}")
-                        val amountText = if (reminder.amount > 0.01) {
-                            " (Rs ${String.format(java.util.Locale.US, "%.0f", reminder.amount)})"
-                        } else ""
-                        val body = buildString {
-                            append(reminder.title)
-                            append(amountText)
-                            if (reminder.partyName.isNotBlank()) append(" · ${reminder.partyName}")
-                            if (reminder.description.isNotBlank()) append(" — ${reminder.description}")
+                // 2. Schedule Custom Reminders across the next 7 days
+                for (dayOffset in 0 until LOOKAHEAD_DAYS) {
+                    val dateKey = DateTimeUtils.addDays(todayKey, dayOffset)
+                    if (userPrefs.isDateMuted(dateKey)) continue
+                    customReminders.forEach { reminder ->
+                        if (reminder.isCompleted || !reminder.reminderEnabled) return@forEach
+                        if (!occursOnReminderDate(reminder, dateKey)) return@forEach
+
+                        val effectivePreAlarm = reminder.preAlarmMinutes.coerceAtLeast(0)
+                        if (effectivePreAlarm > 0) {
+                            val preCal = DateTimeUtils.dateKeyToCalendar(dateKey).apply {
+                                set(Calendar.HOUR_OF_DAY, (reminder.timeMinutes / 60).coerceIn(0, 23))
+                                set(Calendar.MINUTE, (reminder.timeMinutes % 60).coerceIn(0, 59))
+                                set(Calendar.SECOND, 0)
+                                set(Calendar.MILLISECOND, 0)
+                                add(Calendar.MINUTE, -effectivePreAlarm)
+                            }
+                            val preTrigger = preCal.timeInMillis
+                            if (preTrigger > nowMillis + 2_000L) {
+                                val preDateKey = DateTimeUtils.calendarToDateKey(preCal)
+                                val preMinOfDay = preCal.get(Calendar.HOUR_OF_DAY) * 60 + preCal.get(Calendar.MINUTE)
+                                val dedupKey = "crem_pre_${reminder.id}_${preDateKey}_$preMinOfDay"
+                                val reqCode = stableRequestCode("crem_pre_${reminder.id}_$dateKey")
+                                val intent = Intent(appContext, RoutineAlarmReceiver::class.java).apply {
+                                    action = ACTION_BLOCK_ALARM
+                                    putExtra(EXTRA_TITLE, reminder.title)
+                                    putExtra(EXTRA_IS_PRE_ALARM, true)
+                                    putExtra(EXTRA_PRE_ALARM_MINUTES, effectivePreAlarm)
+                                    putExtra(EXTRA_SOUND, reminder.alertSound)
+                                    putExtra(EXTRA_VIBRATE, reminder.alertVibrate)
+                                    putExtra(EXTRA_NOTIFICATION, reminder.alertNotification)
+                                    putExtra(EXTRA_VOICE, reminder.alertVoice)
+                                    putExtra(EXTRA_DEDUP_KEY, dedupKey)
+                                    putExtra(EXTRA_NOTIF_ID, reqCode)
+                                    putExtra(EXTRA_CUSTOM_BODY, reminder.notes.ifBlank { reminder.title })
+                                    putExtra(EXTRA_CUSTOM_TONE_URI, reminder.customToneUri)
+                                    putExtra(EXTRA_BUILT_IN_TONE_ID, reminder.builtInToneId)
+                                    putExtra(EXTRA_EMOJI, reminder.emoji)
+                                    putExtra(EXTRA_CUSTOM_VOICE_MESSAGE, reminder.customVoiceMessage)
+                                }
+                                candidates.add(PendingAlarmEntry(preTrigger, reqCode, intent))
+                            }
                         }
-                        val spoken = "Payment reminder: ${reminder.title}$amountText."
-                        val intent = Intent(appContext, RoutineAlarmReceiver::class.java).apply {
-                            action = ACTION_LEDGER_REMINDER_ALARM
-                            putExtra(EXTRA_TITLE, reminder.title)
-                            putExtra(EXTRA_VOICE, reminder.alertVoice)
-                            putExtra(EXTRA_DEDUP_KEY, dedupKey)
-                            putExtra(EXTRA_CUSTOM_BODY, body)
-                            putExtra(EXTRA_CUSTOM_SPOKEN, spoken)
-                            putExtra(EXTRA_NOTIF_ID, reqCode)
+
+                        val startCal = DateTimeUtils.dateKeyToCalendar(dateKey).apply {
+                            set(Calendar.HOUR_OF_DAY, (reminder.timeMinutes / 60).coerceIn(0, 23))
+                            set(Calendar.MINUTE, (reminder.timeMinutes % 60).coerceIn(0, 59))
+                            set(Calendar.SECOND, 0)
+                            set(Calendar.MILLISECOND, 0)
                         }
-                        candidates.add(PendingAlarmEntry(trigger, reqCode, intent))
+                        val trigger = startCal.timeInMillis
+                        if (trigger > nowMillis + 2_000L) {
+                            val dedupKey = "crem_${reminder.id}_${dateKey}_${reminder.timeMinutes}"
+                            val reqCode = stableRequestCode("crem_${reminder.id}_$dateKey")
+                            val intent = Intent(appContext, RoutineAlarmReceiver::class.java).apply {
+                                action = ACTION_BLOCK_ALARM
+                                putExtra(EXTRA_TITLE, reminder.title)
+                                putExtra(EXTRA_IS_PRE_ALARM, false)
+                                putExtra(EXTRA_PRE_ALARM_MINUTES, 0)
+                                putExtra(EXTRA_SOUND, reminder.alertSound)
+                                putExtra(EXTRA_VIBRATE, reminder.alertVibrate)
+                                putExtra(EXTRA_NOTIFICATION, reminder.alertNotification)
+                                putExtra(EXTRA_VOICE, reminder.alertVoice)
+                                putExtra(EXTRA_DEDUP_KEY, dedupKey)
+                                putExtra(EXTRA_NOTIF_ID, reqCode)
+                                putExtra(EXTRA_CUSTOM_BODY, reminder.notes.ifBlank { reminder.title })
+                                putExtra(EXTRA_CUSTOM_TONE_URI, reminder.customToneUri)
+                                putExtra(EXTRA_BUILT_IN_TONE_ID, reminder.builtInToneId)
+                                putExtra(EXTRA_EMOJI, reminder.emoji)
+                                putExtra(EXTRA_CUSTOM_VOICE_MESSAGE, reminder.customVoiceMessage)
+                            }
+                            candidates.add(PendingAlarmEntry(trigger, reqCode, intent))
+                        }
                     }
                 }
 
@@ -381,6 +423,23 @@ object RoutineAlarmScheduler {
             RepeatType.CUSTOM_INTERVAL -> {
                 val daysDiff = DateTimeUtils.daysBetween(block.dateKey, targetDateKey)
                 val interval = block.intervalDays.coerceAtLeast(1)
+                daysDiff >= 0 && (daysDiff % interval == 0)
+            }
+        }
+    }
+
+    private fun occursOnReminderDate(reminder: CustomReminderEntity, targetDateKey: String): Boolean {
+        return when (reminder.parsedRepeatType()) {
+            RepeatType.ONE_TIME -> reminder.dateKey == targetDateKey
+            RepeatType.DAILY -> DateTimeUtils.daysBetween(reminder.dateKey, targetDateKey) >= 0
+            RepeatType.WEEKLY -> {
+                val daysDiff = DateTimeUtils.daysBetween(reminder.dateKey, targetDateKey)
+                val dow = DateTimeUtils.dayOfWeekIso(targetDateKey)
+                daysDiff >= 0 && reminder.parsedWeeklyDays().contains(dow)
+            }
+            RepeatType.CUSTOM_INTERVAL -> {
+                val daysDiff = DateTimeUtils.daysBetween(reminder.dateKey, targetDateKey)
+                val interval = reminder.intervalDays.coerceAtLeast(1)
                 daysDiff >= 0 && (daysDiff % interval == 0)
             }
         }
