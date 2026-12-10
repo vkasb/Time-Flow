@@ -133,18 +133,11 @@ internal fun SettingsTimeSection(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         SettingsIconBox(icon = Icons.Default.Schedule, tint = MaterialTheme.colorScheme.primary)
-                        Column {
-                            Text(
-                                text = "24-Hour Clock Format",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Show 14:30 instead of 2:30 PM across timeline & alerts",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = "24-Hour Clock Format",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                     Switch(
                         checked = prefs.use24HourFormat,
@@ -275,19 +268,12 @@ internal fun SettingsAlertsSection(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
-                                Text(
-                                    text = "Alert Sound Sequence",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Plays enabled steps in order: 1 → 2 → 3",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                text = "Alert Sound Sequence",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                             Icon(
                                 imageVector = Icons.Default.NotificationsActive,
                                 contentDescription = null,
@@ -409,11 +395,7 @@ internal fun SettingsAlertsSection(
                     AlertStepSurface(
                         stepNumber = 2,
                         title = "Selected Tone / Song",
-                        subtitle = if (prefs.systemRingtoneEnabled) {
-                            prefs.systemRingtoneTitle
-                        } else {
-                            "Optional · plays after built-in tone"
-                        },
+                        subtitle = if (prefs.systemRingtoneEnabled) prefs.systemRingtoneTitle else "Off",
                         checked = prefs.systemRingtoneEnabled,
                         onCheckedChange = onSetSystemRingtoneEnabled,
                         switchTestTag = "system_ringtone_enabled_switch"
@@ -465,11 +447,7 @@ internal fun SettingsAlertsSection(
                     AlertStepSurface(
                         stepNumber = 3,
                         title = "Voice Announcement (TTS)",
-                        subtitle = if (prefs.voiceAlertEnabled) {
-                            "${prefs.voiceLanguage.displayName} · speaks last"
-                        } else {
-                            "Turned off"
-                        },
+                        subtitle = if (prefs.voiceAlertEnabled) prefs.voiceLanguage.displayName else "Off",
                         checked = prefs.voiceAlertEnabled,
                         onCheckedChange = onSetVoiceAlertEnabled,
                         switchTestTag = "voice_alert_enabled_switch"
@@ -516,18 +494,12 @@ internal fun SettingsAlertsSection(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text(
-                                    text = "Speak Time After Alert",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = "Announce current clock time right after alert message",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                text = "Speak Time After Alert",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            )
                             Switch(
                                 checked = prefs.speakTimeAfterAlert,
                                 onCheckedChange = onSetSpeakTimeAfterAlert,
@@ -545,11 +517,8 @@ internal fun SettingsAlertsSection(
                             OutlinedTextField(
                                 value = defaultVoiceDraft,
                                 onValueChange = { defaultVoiceDraft = it },
-                                label = { Text("Default Voice Alert Message (All Blocks)") },
-                                placeholder = { Text("e.g. Time for {title}, stay focused!") },
-                                supportingText = {
-                                    Text("Leave empty for automatic message. Type {title} to insert block name.")
-                                },
+                                label = { Text("Default Voice Alert Message") },
+                                placeholder = { Text("Custom voice message") },
                                 minLines = 2,
                                 maxLines = 3,
                                 modifier = Modifier
@@ -650,14 +619,7 @@ internal fun SettingsAlertsSection(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     SettingsIconBox(icon = Icons.Default.FlashlightOn, tint = MaterialTheme.colorScheme.secondary)
-                    Column {
-                        Text("System Flash Alert", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "Blink camera torch when alert triggers",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text("System Flash Alert", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 }
                 Switch(
                     checked = prefs.flashAlertEnabled,
@@ -700,14 +662,7 @@ internal fun SettingsPreAlarmSection(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     SettingsIconBox(icon = Icons.Default.Schedule, tint = MaterialTheme.colorScheme.primary)
-                    Column {
-                        Text("Pre-Alarm Lead Time", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            text = "Advance reminder alert before block start",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text("Pre-Alarm Lead Time", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 }
                 Switch(
                     checked = prefs.preAlarmEnabled,
@@ -744,14 +699,12 @@ internal fun SettingsPreAlarmSection(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Apply across all blocks", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            Text(
-                                "Use this uniform pre-alarm timing for every routine block",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            "Apply across all blocks",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
                         Switch(
                             checked = prefs.enforceGlobalPreAlarm,
                             onCheckedChange = onSetEnforceGlobalPreAlarm,
@@ -791,14 +744,7 @@ internal fun SettingsBatteryPermissionsSection(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     SettingsIconBox(icon = Icons.Default.NotificationsActive, tint = MaterialTheme.colorScheme.primary)
-                    Column {
-                        Text("Alarm & Lock-Screen Permissions", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            text = "Keep alerts firing reliably in background and on lock screen",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text("Alarm & Lock-Screen Permissions", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 }
 
                 if (!hasNotificationPermission) {
@@ -882,22 +828,12 @@ internal fun SettingsBatteryPermissionsSection(
                         icon = Icons.Default.BatteryChargingFull,
                         tint = if (isBatteryUnrestricted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
                     )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isBatteryUnrestricted) "Battery Usage: Unrestricted" else "Set Battery to Unrestricted",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = if (isBatteryUnrestricted) {
-                                "System battery saver will not stop background alarms"
-                            } else {
-                                "Tap below → App battery usage → select Unrestricted"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = if (isBatteryUnrestricted) "Battery Usage: Unrestricted" else "Battery Usage: Restricted",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
                 FilledTonalButton(
                     onClick = {
@@ -953,14 +889,7 @@ internal fun SettingsBackupSection(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 SettingsIconBox(icon = Icons.Default.CloudUpload, tint = MaterialTheme.colorScheme.primary)
-                Column {
-                    Text("Offline Backup & Restore", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        text = "Export or restore schedules, templates & preferences",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text("Offline Backup & Restore", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             }
 
             Row(
@@ -1027,18 +956,11 @@ internal fun SettingsAppearanceSection(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 SettingsIconBox(icon = Icons.Default.Smartphone, tint = MaterialTheme.colorScheme.primary)
-                Column {
-                    Text(
-                        text = "Theme Mode",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Follow device settings or lock Light / Dark mode",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    text = "Theme Mode",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
 
             SingleChoiceSegmentedButtonRow(
@@ -1153,18 +1075,12 @@ internal fun SettingsAboutSection(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     SettingsIconBox(icon = Icons.Default.PrivacyTip, tint = MaterialTheme.colorScheme.primary)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.privacy_section_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "100% offline local data safety & alarm permissions",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = stringResource(R.string.privacy_section_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
                 FilledTonalButton(
@@ -1194,7 +1110,7 @@ internal fun SettingsCategoryRow(
     icon: ImageVector,
     tint: Color,
     title: String,
-    summary: String,
+    summary: String?,
     onClick: () -> Unit,
     testTag: String
 ) {
@@ -1228,13 +1144,15 @@ internal fun SettingsCategoryRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (!summary.isNullOrBlank()) {
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             Icon(
                 imageVector = Icons.Default.ChevronRight,
@@ -1413,11 +1331,6 @@ internal fun JsonBackupTextDialog(
         title = { Text("JSON Backup & Restore") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "Copy your backup JSON below, or paste a saved backup JSON and tap Restore.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 OutlinedTextField(
                     value = jsonText,
                     onValueChange = { jsonText = it },

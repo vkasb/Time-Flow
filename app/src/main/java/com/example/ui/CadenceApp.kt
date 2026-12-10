@@ -1007,17 +1007,10 @@ private fun MandatoryPermissionsGate(
                 color = MaterialTheme.colorScheme.onBackground
             )
 
-            Text(
-                text = "To ring alarms reliably when the app is closed, cleared from Recents, or on the lock screen, please allow all mandatory permissions below.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 PermissionGateCard(
                     icon = Icons.Default.NotificationsActive,
-                    title = "1. Notifications (Mandatory)",
-                    subtitle = "Required to display scheduled alerts on lock screen",
+                    title = "1. Notifications",
                     granted = hasNotificationPermission,
                     buttonLabel = if (notifPromptAttempts >= 2) "Open App Settings" else "Allow Notifications",
                     onGrantClick = onRequestNotifications,
@@ -1030,8 +1023,7 @@ private fun MandatoryPermissionsGate(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 PermissionGateCard(
                     icon = Icons.Default.AlarmOn,
-                    title = "2. Exact Background Alarms (Mandatory)",
-                    subtitle = "Required to wake up and ring on exact minute even after clearing Recents",
+                    title = "2. Exact Alarms",
                     granted = exactAlarmAllowed,
                     buttonLabel = "Allow Exact Alarms",
                     onGrantClick = onRequestExactAlarms,
@@ -1042,8 +1034,7 @@ private fun MandatoryPermissionsGate(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 PermissionGateCard(
                     icon = Icons.Default.LockOpen,
-                    title = "3. Lock-Screen Alerts (Mandatory)",
-                    subtitle = "Required on Android 14+ to surface alarm alerts when screen is locked",
+                    title = "3. Lock-Screen Alerts",
                     granted = fullScreenIntentAllowed,
                     buttonLabel = "Allow Lock-Screen Alerts",
                     onGrantClick = onRequestFullScreenIntent,
@@ -1051,7 +1042,6 @@ private fun MandatoryPermissionsGate(
                 )
             }
 
-            // Helpful background reliability option for Oppo/Realme/Xiaomi/Vivo devices
             ElevatedCard(
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.elevatedCardColors(
@@ -1083,20 +1073,11 @@ private fun MandatoryPermissionsGate(
                             }
                         }
                         Text(
-                            text = "Battery Unrestricted (Recommended)",
+                            text = if (isBatteryUnrestricted) "Battery: Unrestricted" else "Battery Usage",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
-                    Text(
-                        text = if (isBatteryUnrestricted) {
-                            "Unrestricted battery mode is active for reliable background alarms."
-                        } else {
-                            "Open App Settings → Battery → Unrestricted so the system never stops ringing alarms in the background."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     OutlinedButton(
                         onClick = onOpenBatteryOptimization,
                         shape = RoundedCornerShape(14.dp),
@@ -1105,7 +1086,7 @@ private fun MandatoryPermissionsGate(
                             .height(48.dp)
                             .testTag("gate_battery_settings_button")
                     ) {
-                        Text(if (isBatteryUnrestricted) "Battery Settings (Unrestricted Active)" else "Open Battery Unrestricted Settings")
+                        Text(if (isBatteryUnrestricted) "Battery Settings (Unrestricted)" else "Open Battery Settings")
                     }
                 }
             }
@@ -1117,7 +1098,7 @@ private fun MandatoryPermissionsGate(
 private fun PermissionGateCard(
     icon: ImageVector,
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     granted: Boolean,
     buttonLabel: String,
     onGrantClick: () -> Unit,
@@ -1215,11 +1196,13 @@ private fun PermissionGateCard(
                 }
             }
 
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             if (!granted) {
                 Row(

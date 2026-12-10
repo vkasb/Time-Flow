@@ -55,17 +55,16 @@ import com.example.util.VoiceProfileOption
 import com.example.viewmodel.CadenceUiState
 
 private enum class SettingsSection(
-    val title: String,
-    val subtitle: String
+    val title: String
 ) {
-    HUB("Settings", "Choose a category to configure"),
-    TIME("Time & Schedule", "Clock format, calendar & schedule tools"),
-    ALERTS("Alerts, Voice & Tone", "Chime, ringtone, TTS voice & flash"),
-    PRE_ALARM("Pre-Alarm", "Advance alert lead time before blocks"),
-    BATTERY_PERMISSIONS("Battery & Permissions", "Background reliability & system access"),
-    BACKUP("Backup & Restore", "Offline JSON export & import"),
-    APPEARANCE("Appearance", "Light, dark & system theme"),
-    ABOUT("About & Privacy", "Time Flow info & data safety")
+    HUB("Settings"),
+    TIME("Time & Schedule"),
+    ALERTS("Alerts, Voice & Tone"),
+    PRE_ALARM("Pre-Alarm"),
+    BATTERY_PERMISSIONS("Battery & Permissions"),
+    BACKUP("Backup & Restore"),
+    APPEARANCE("Appearance"),
+    ABOUT("About & Privacy")
 }
 
 @Composable
@@ -174,33 +173,22 @@ fun SettingsScreen(
         }
     }
 
-    val activeStageCount = listOf(
-        prefs.chimeEnabled,
-        prefs.systemRingtoneEnabled,
-        prefs.voiceAlertEnabled
-    ).count { it }
-
-    val timeSummary = if (prefs.use24HourFormat) "24-hour clock · Calendar & tools" else "12-hour clock · Calendar & tools"
-    val alertsSummary = buildString {
-        append(if (activeStageCount > 0) "$activeStageCount/3 audio active" else "Silent mode")
-        if (prefs.voiceAlertEnabled) append(" · ${prefs.voiceLanguage.displayName}")
-        if (prefs.speakTimeAfterAlert) append(" · Speak time")
-    }
+    val timeSummary = if (prefs.use24HourFormat) "24-hour clock" else "12-hour clock"
+    val alertsSummary = prefs.voiceLanguage.displayName
     val preAlarmSummary = if (prefs.preAlarmEnabled) {
-        val lead = if (prefs.globalPreAlarmMinutes == 0) "At start" else "${prefs.globalPreAlarmMinutes}m before"
-        if (prefs.enforceGlobalPreAlarm) "$lead · All blocks" else "$lead · Default"
+        if (prefs.globalPreAlarmMinutes == 0) "At start" else "${prefs.globalPreAlarmMinutes}m before"
     } else {
-        "Turned off"
+        "Off"
     }
-    val batterySummary = when {
-        hasNotificationPermission && exactAlarmAllowed && isBatteryUnrestricted -> "All permissions & unrestricted battery active"
-        !isBatteryUnrestricted -> "Set battery to Unrestricted for reliable alarms"
-        else -> "Review alarm & notification permissions"
+    val batterySummary = if (hasNotificationPermission && exactAlarmAllowed && isBatteryUnrestricted) {
+        "Active"
+    } else {
+        "Needs setup"
     }
     val appearanceSummary = when (prefs.themeMode) {
-        ThemeMode.SYSTEM -> "System default"
-        ThemeMode.LIGHT -> "Light mode"
-        ThemeMode.DARK -> "Dark mode"
+        ThemeMode.SYSTEM -> "System"
+        ThemeMode.LIGHT -> "Light"
+        ThemeMode.DARK -> "Dark"
     }
 
     Column(
@@ -210,7 +198,6 @@ fun SettingsScreen(
     ) {
         CadenceScreenTopBar(
             title = activeSection.title,
-            subtitle = activeSection.subtitle,
             navigationIcon = {
                 IconButton(
                     onClick = handleNavigateUp,
@@ -223,30 +210,6 @@ fun SettingsScreen(
                         contentDescription = if (activeSection == SettingsSection.HUB) "Back" else "Back to Settings",
                         tint = MaterialTheme.colorScheme.onSurface
                     )
-                }
-            },
-            actions = {
-                if (activeSection == SettingsSection.ALERTS || activeSection == SettingsSection.HUB) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (activeStageCount > 0) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        }
-                    ) {
-                        Text(
-                            text = if (activeStageCount > 0) "$activeStageCount/3 Audio On" else "Silent Mode",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (activeStageCount > 0) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.secondary
-                            },
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
-                    }
                 }
             }
         )
@@ -307,7 +270,7 @@ fun SettingsScreen(
                             icon = Icons.Default.CloudUpload,
                             tint = MaterialTheme.colorScheme.primary,
                             title = "Backup & Restore",
-                            summary = "Export, import or copy JSON backup",
+                            summary = null,
                             onClick = { activeSection = SettingsSection.BACKUP },
                             testTag = "settings_cat_backup"
                         )
@@ -327,7 +290,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Info,
                             tint = MaterialTheme.colorScheme.primary,
                             title = "About & Privacy",
-                            summary = "Time Flow · Brain City Global School",
+                            summary = "Time Flow",
                             onClick = { activeSection = SettingsSection.ABOUT },
                             testTag = "settings_cat_about"
                         )

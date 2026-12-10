@@ -1481,7 +1481,7 @@ class AlertEngine(private val context: Context) {
         val targetChannel = if (isAlarm && includeStopAction) ALARM_FG_CHANNEL_ID else CHANNEL_ID
 
         val builder = NotificationCompat.Builder(context, targetChannel)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_notification_alarm)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))

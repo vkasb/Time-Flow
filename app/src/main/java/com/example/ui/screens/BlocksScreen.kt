@@ -177,7 +177,7 @@ fun BlocksScreen(
                         icon = Icons.Default.GridView,
                         illustrationResId = R.drawable.img_empty_schedule_1796865121985,
                         title = if (searchQuery.isBlank()) "No Standalone Blocks Yet" else "No Matching Blocks",
-                        description = "Single blocks created here work independently from Templates — deleting a template never removes them."
+                        description = null
                     ) {
                         if (searchQuery.isBlank()) {
                             Button(

@@ -19,6 +19,7 @@ import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import com.example.data.PreferencesRepository
 import com.example.util.AlertEngine
@@ -240,7 +241,7 @@ class AlarmAudioService : Service() {
 
             // Prepare candidate looping audio URIs (including cached WAV for built-in chimes)
             val resolvedUris = buildCandidateAudioUris(appContext, alertEngine, record, prefs)
-            val shouldPlaySound = record.soundEnabled || resolvedUris.isNotEmpty()
+            val shouldPlaySound = record.soundEnabled && resolvedUris.isNotEmpty()
 
             mainHandler.post {
                 if (isExplicitlyStopped || sessionId != currentAlarmSessionId) return@post
@@ -320,6 +321,7 @@ class AlarmAudioService : Service() {
 
     private fun handleReadAndStop(explicitAlertId: String) {
         isExplicitlyStopped = true
+        val notifToCancel = currentRecord?.notifId
         val targetId = explicitAlertId.ifBlank { currentRecord?.alertId.orEmpty() }
         ActiveAlertStore.acknowledgeAlert(applicationContext, targetId)
         val alertEngine = AlertEngine.getInstance(applicationContext)
@@ -327,12 +329,19 @@ class AlarmAudioService : Service() {
         alertEngine.notifyAlarmDismissed()
         cleanupPlaybackResources(clearActiveFlag = true)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        if (notifToCancel != null) {
+            try {
+                NotificationManagerCompat.from(applicationContext).cancel(notifToCancel)
+            } catch (_: Exception) {
+            }
+        }
         stopSelf()
     }
 
     private fun handleSnooze(explicitAlertId: String) {
         isExplicitlyStopped = true
         val record = currentRecord ?: ActiveAlertStore.getActiveUnacknowledgedAlert(applicationContext)
+        val notifToCancel = record?.notifId
         val targetId = explicitAlertId.ifBlank { record?.alertId.orEmpty() }
         if (record != null) {
             RoutineAlarmScheduler.scheduleSnooze(
@@ -351,6 +360,12 @@ class AlarmAudioService : Service() {
         alertEngine.notifyAlarmDismissed()
         cleanupPlaybackResources(clearActiveFlag = true)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        if (notifToCancel != null) {
+            try {
+                NotificationManagerCompat.from(applicationContext).cancel(notifToCancel)
+            } catch (_: Exception) {
+            }
+        }
         stopSelf()
     }
 
@@ -372,32 +387,36 @@ class AlarmAudioService : Service() {
             ?.let { com.example.util.AlertTone.fromId(it) }
             ?: prefs.selectedTone
 
-        if (record.soundEnabled) {
-            if (record.customToneUri.isNotBlank()) {
-                try {
-                    addUnique(Uri.parse(record.customToneUri))
-                } catch (_: Exception) {
-                }
+        if (!record.soundEnabled) {
+            return emptyList()
+        }
+
+        if (record.customToneUri.isNotBlank()) {
+            try {
+                addUnique(Uri.parse(record.customToneUri))
+            } catch (_: Exception) {
             }
-            if (prefs.systemRingtoneEnabled && prefs.systemRingtoneUri.isNotBlank()) {
-                try {
-                    addUnique(Uri.parse(prefs.systemRingtoneUri))
-                } catch (_: Exception) {
-                }
+        }
+        if (prefs.systemRingtoneEnabled && prefs.systemRingtoneUri.isNotBlank()) {
+            try {
+                addUnique(Uri.parse(prefs.systemRingtoneUri))
+            } catch (_: Exception) {
             }
-            if (prefs.chimeEnabled || record.builtInToneId.isNotBlank()) {
-                alertEngine.ensureBuiltInToneWavFile(chosenBuiltInTone, record.isPreAlarm)?.let { wav ->
-                    addUnique(Uri.fromFile(wav))
-                }
+        }
+        if (prefs.chimeEnabled || record.builtInToneId.isNotBlank()) {
+            alertEngine.ensureBuiltInToneWavFile(chosenBuiltInTone, record.isPreAlarm)?.let { wav ->
+                addUnique(Uri.fromFile(wav))
             }
         }
 
-        // Always append safe built-in & default alarm fallbacks so MediaPlayer never fails silently
-        addUnique(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
-        addUnique(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))
-        addUnique(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
-        alertEngine.ensureBuiltInToneWavFile(chosenBuiltInTone, false)?.let { wav ->
-            addUnique(Uri.fromFile(wav))
+        // Append safe built-in & default alarm fallbacks whenever sound stages are enabled
+        if (prefs.chimeEnabled || prefs.systemRingtoneEnabled || record.customToneUri.isNotBlank() || record.builtInToneId.isNotBlank()) {
+            addUnique(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
+            addUnique(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))
+            addUnique(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
+            alertEngine.ensureBuiltInToneWavFile(chosenBuiltInTone, false)?.let { wav ->
+                addUnique(Uri.fromFile(wav))
+            }
         }
         return list
     }

@@ -105,12 +105,6 @@ fun QuickShiftSheet(
                 }
             }
 
-            Text(
-                text = stringResource(R.string.shift_sheet_desc),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
             // Scope chips
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

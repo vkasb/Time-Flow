@@ -105,7 +105,7 @@ fun ActivitiesScreen(
     ) {
         CadenceScreenTopBar(
             title = "Activities",
-            subtitle = "${uiState.tags.size} categories · Tap to edit, ▶ to schedule",
+            subtitle = "${uiState.tags.size} categories",
             actions = {
                 CadenceTopActionButton(
                     icon = if (searchOpen) Icons.Default.Close else Icons.Default.Search,
@@ -169,7 +169,7 @@ fun ActivitiesScreen(
                     EmptyStateShowcaseCard(
                         icon = Icons.Default.LocalOffer,
                         title = "No Matching Activities",
-                        description = "Try clearing your search or tap + to add a new activity category."
+                        description = null
                     )
                 }
             } else {

@@ -271,7 +271,7 @@ fun TemplatesScreen(
                             icon = Icons.Default.Description,
                             illustrationResId = R.drawable.img_empty_schedule_1796865121985,
                             title = "No Templates Created Yet",
-                            description = "Tap + to create reusable routine templates. Deleting a template cleanly removes all schedule blocks applied from it."
+                            description = null
                         ) {
                             Button(
                                 onClick = onOpenCreateCustomDialog,
@@ -673,11 +673,6 @@ fun SaveTemplateDialog(
         title = { Text("Save Day as Template") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "Saves all $blockCount blocks on the selected date as a reusable blueprint.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },

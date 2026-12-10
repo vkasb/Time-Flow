@@ -29,6 +29,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.RecordVoiceOver
@@ -108,7 +110,7 @@ fun BlockEditorSheet(
     }
     var endMinutes by remember {
         mutableIntStateOf(
-            initialBlock?.endMinutes ?: defaultEndMinutes.coerceIn(startMinutes + 15, 1440)
+            initialBlock?.endMinutes ?: defaultEndMinutes.coerceIn(startMinutes + 5, 1440)
         )
     }
     var selectedTagId by remember {
@@ -166,7 +168,7 @@ fun BlockEditorSheet(
     var showEndPicker by remember { mutableStateOf(false) }
     var titleError by remember { mutableStateOf(false) }
 
-    val durationMinutes = (endMinutes - startMinutes).coerceAtLeast(15)
+    val durationMinutes = (endMinutes - startMinutes).coerceAtLeast(5)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -247,20 +249,74 @@ fun BlockEditorSheet(
                 )
             }
 
-            // Quick Duration Chips
+            // Quick Duration Chips & ±5m Stepper Arrows
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "${stringResource(R.string.field_duration)}: ${DateTimeUtils.formatDuration(durationMinutes)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${stringResource(R.string.field_duration)}: ${DateTimeUtils.formatDuration(durationMinutes)}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val canDecrease = durationMinutes > 5
+                        val canIncrease = startMinutes + durationMinutes < 1440
+                        Surface(
+                            onClick = {
+                                val nextDuration = (durationMinutes - 5).coerceAtLeast(5)
+                                endMinutes = (startMinutes + nextDuration).coerceAtMost(1440)
+                            },
+                            enabled = canDecrease,
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (canDecrease) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("duration_minus_5_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "Decrease duration by 5 minutes",
+                                    tint = if (canDecrease) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                )
+                            }
+                        }
+                        Surface(
+                            onClick = {
+                                val nextDuration = (durationMinutes + 5).coerceAtMost(1440 - startMinutes).coerceAtLeast(5)
+                                endMinutes = (startMinutes + nextDuration).coerceAtMost(1440)
+                            },
+                            enabled = canIncrease,
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (canIncrease) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("duration_plus_5_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowUp,
+                                    contentDescription = "Increase duration by 5 minutes",
+                                    tint = if (canIncrease) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                )
+                            }
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val quickDurations = listOf(15, 30, 45, 60, 90, 120, 180)
+                    val quickDurations = listOf(10, 20, 30, 40, 60)
                     quickDurations.forEach { mins ->
                         FilterChip(
                             selected = durationMinutes == mins,
@@ -527,17 +583,11 @@ fun BlockEditorSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.field_alerts),
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        Text(
-                            text = stringResource(R.string.reminder_toggle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = stringResource(R.string.field_alerts),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f)
+                    )
                     Switch(
                         checked = reminderEnabled,
                         onCheckedChange = { reminderEnabled = it },
@@ -664,10 +714,7 @@ fun BlockEditorSheet(
                             value = customVoiceMessage,
                             onValueChange = { customVoiceMessage = it },
                             label = { Text("Custom Voice Message (Optional)") },
-                            placeholder = { Text("Leave empty to use Settings default") },
-                            supportingText = {
-                                Text("Overrides default voice message for this block. Type {title} to insert block name.")
-                            },
+                            placeholder = { Text("Custom announcement") },
                             trailingIcon = if (customVoiceMessage.isNotBlank()) {
                                 {
                                     IconButton(onClick = { customVoiceMessage = "" }) {
@@ -779,8 +826,8 @@ fun BlockEditorSheet(
             title = "Select Start Time",
             onDismiss = { showStartPicker = false },
             onConfirm = { newStart ->
-                val oldDuration = (endMinutes - startMinutes).coerceAtLeast(15)
-                startMinutes = newStart.coerceIn(0, 1425)
+                val oldDuration = (endMinutes - startMinutes).coerceAtLeast(5)
+                startMinutes = newStart.coerceIn(0, 1435)
                 endMinutes = (startMinutes + oldDuration).coerceAtMost(1440)
                 showStartPicker = false
             }

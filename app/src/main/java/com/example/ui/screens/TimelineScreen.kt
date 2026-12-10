@@ -169,9 +169,9 @@ fun TimelineScreen(
     }
     val subtitleText = remember(totalBlocks, totalMinutes, completedCount, isDateMuted) {
         when {
-            isDateMuted && totalBlocks > 0 -> "Holiday Mode · $totalBlocks blocks paused"
-            isDateMuted -> "Holiday Mode · Alarms paused"
-            totalBlocks == 0 -> "Open schedule · Tap + to plan"
+            isDateMuted && totalBlocks > 0 -> "Holiday Mode · $totalBlocks blocks"
+            isDateMuted -> "Holiday Mode"
+            totalBlocks == 0 -> "No blocks"
             else -> "$totalBlocks blocks · ${DateTimeUtils.formatDuration(totalMinutes)} · $completedCount done"
         }
     }
@@ -285,9 +285,9 @@ fun TimelineScreen(
                         }
                         Text(
                             text = if (isDateMuted) {
-                                "Holiday Mode ON · Alarms paused for ${if (isToday) "today" else "this day"}"
+                                "Holiday Mode On"
                             } else {
-                                "Holiday / Mute ${if (isToday) "Today's" else "This Day's"} Alarms"
+                                "Holiday Mode"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = if (isDateMuted) FontWeight.SemiBold else FontWeight.Medium,
@@ -330,7 +330,7 @@ fun TimelineScreen(
                         icon = Icons.Default.Schedule,
                         illustrationResId = R.drawable.img_empty_schedule_1796865121985,
                         title = "No Blocks Scheduled",
-                        description = "Add a single independent block or apply one or more Templates to organize this day.",
+                        description = null,
                         modifier = Modifier.padding(top = 4.dp)
                     ) {
                         Row(
@@ -734,7 +734,6 @@ private fun ScheduleBlockRow(
 
                             LiveSquareCountdownTile(
                                 remainingSeconds = item.remainingSeconds,
-                                progressFraction = item.progressFraction,
                                 accentColor = MaterialTheme.colorScheme.primary,
                                 secondaryColor = MaterialTheme.colorScheme.secondary,
                                 onOpenFocus = onOpenFocus,
@@ -744,6 +743,16 @@ private fun ScheduleBlockRow(
                                     .testTag("hero_focus_button")
                             )
                         }
+
+                        LiveCountdownSlider(
+                            progressFraction = item.progressFraction,
+                            accentColor = MaterialTheme.colorScheme.primary,
+                            secondaryColor = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp)
+                                .testTag("live_countdown_slider_${block.id}")
+                        )
                     } else {
                         if (block.title.isNotBlank() && !block.title.equals(pillName, ignoreCase = true)) {
                             Text(
@@ -797,7 +806,6 @@ private fun ScheduleBlockRow(
 @Composable
 private fun LiveSquareCountdownTile(
     remainingSeconds: Int,
-    progressFraction: Float,
     accentColor: Color,
     secondaryColor: Color,
     onOpenFocus: () -> Unit,
@@ -805,11 +813,6 @@ private fun LiveSquareCountdownTile(
 ) {
     val countdownText = DateTimeUtils.formatCountdown(remainingSeconds)
     val isLongHours = remainingSeconds >= 3600
-    val animatedProgress by animateFloatAsState(
-        targetValue = progressFraction.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 450),
-        label = "square_countdown_progress"
-    )
 
     Surface(
         onClick = onOpenFocus,
@@ -832,24 +835,6 @@ private fun LiveSquareCountdownTile(
                     size = arcSize,
                     cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
                 )
-                val barHeight = 4.dp.toPx()
-                val barWidth = (size.width - 18.dp.toPx()).coerceAtLeast(1f)
-                val barX = 9.dp.toPx()
-                val barY = size.height - 8.dp.toPx()
-                drawRoundRect(
-                    color = secondaryColor.copy(alpha = 0.18f),
-                    topLeft = Offset(barX, barY),
-                    size = Size(barWidth, barHeight),
-                    cornerRadius = CornerRadius(barHeight / 2f, barHeight / 2f)
-                )
-                if (animatedProgress > 0f) {
-                    drawRoundRect(
-                        brush = Brush.horizontalGradient(listOf(accentColor, secondaryColor)),
-                        topLeft = Offset(barX, barY),
-                        size = Size((barWidth * animatedProgress).coerceAtLeast(barHeight), barHeight),
-                        cornerRadius = CornerRadius(barHeight / 2f, barHeight / 2f)
-                    )
-                }
             }
 
             Column(
@@ -897,8 +882,57 @@ private fun LiveSquareCountdownTile(
                         maxLines = 1
                     )
                 }
-                Spacer(modifier = Modifier.height(4.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun LiveCountdownSlider(
+    progressFraction: Float,
+    accentColor: Color,
+    secondaryColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val animatedProgress by animateFloatAsState(
+        targetValue = progressFraction.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 450),
+        label = "live_slider_progress"
+    )
+    Canvas(
+        modifier = modifier.height(14.dp)
+    ) {
+        val trackHeight = 6.dp.toPx()
+        val trackTop = (size.height - trackHeight) / 2f
+        val radius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+
+        drawRoundRect(
+            color = secondaryColor.copy(alpha = 0.16f),
+            topLeft = Offset(0f, trackTop),
+            size = Size(size.width, trackHeight),
+            cornerRadius = radius
+        )
+
+        val fillWidth = (size.width * animatedProgress).coerceAtLeast(if (animatedProgress > 0f) trackHeight else 0f)
+        if (fillWidth > 0f) {
+            drawRoundRect(
+                brush = Brush.horizontalGradient(listOf(accentColor, secondaryColor)),
+                topLeft = Offset(0f, trackTop),
+                size = Size(fillWidth, trackHeight),
+                cornerRadius = radius
+            )
+            val thumbCenter = Offset(fillWidth.coerceIn(5.dp.toPx(), size.width - 5.dp.toPx()), size.height / 2f)
+            drawCircle(
+                color = Color.White,
+                radius = 5.dp.toPx(),
+                center = thumbCenter
+            )
+            drawCircle(
+                color = secondaryColor,
+                radius = 5.dp.toPx(),
+                center = thumbCenter,
+                style = Stroke(width = 2.dp.toPx())
+            )
         }
     }
 }

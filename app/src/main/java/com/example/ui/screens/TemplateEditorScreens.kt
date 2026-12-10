@@ -40,6 +40,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
@@ -234,7 +236,7 @@ fun TemplateDetailScreen(
                     EmptyStateShowcaseCard(
                         icon = Icons.Default.Description,
                         title = "No Blocks in \"${template.entity.name}\"",
-                        description = "Tap the + button below to add periods, study slots, or activities to this template."
+                        description = null
                     ) {
                         Button(
                             onClick = onAddBlock,
@@ -562,7 +564,7 @@ fun TemplateBlockEditorScreen(
     var showDurationChips by remember { mutableStateOf(false) }
     var showNotificationOptions by remember { mutableStateOf(false) }
 
-    val durationMinutes = (endMinutes - startMinutes).coerceAtLeast(1)
+    val durationMinutes = (endMinutes - startMinutes).coerceAtLeast(5)
 
     Column(
         modifier = modifier
@@ -811,25 +813,74 @@ fun TemplateBlockEditorScreen(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            EditorValueCard(
-                                label = "Duration",
-                                value = if (durationMinutes >= 60) {
-                                    DateTimeUtils.formatDuration(durationMinutes)
-                                } else {
-                                    "$durationMinutes minutes"
-                                },
-                                onClick = { showDurationChips = !showDurationChips },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("tpl_block_duration_card")
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                EditorValueCard(
+                                    label = "Duration",
+                                    value = if (durationMinutes >= 60) {
+                                        DateTimeUtils.formatDuration(durationMinutes)
+                                    } else {
+                                        "$durationMinutes minutes"
+                                    },
+                                    onClick = { showDurationChips = !showDurationChips },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("tpl_block_duration_card")
+                                )
+
+                                val canDec = durationMinutes > 5
+                                val canInc = startMinutes + durationMinutes < 1440
+                                Surface(
+                                    onClick = {
+                                        val nextDur = (durationMinutes - 5).coerceAtLeast(5)
+                                        endMinutes = (startMinutes + nextDur).coerceAtMost(1440)
+                                    },
+                                    enabled = canDec,
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (canDec) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.45f),
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("tpl_duration_minus_5_button")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.KeyboardArrowDown,
+                                            contentDescription = "Decrease duration by 5 minutes",
+                                            tint = if (canDec) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    onClick = {
+                                        val nextDur = (durationMinutes + 5).coerceAtMost(1440 - startMinutes).coerceAtLeast(5)
+                                        endMinutes = (startMinutes + nextDur).coerceAtMost(1440)
+                                    },
+                                    enabled = canInc,
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (canInc) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.45f),
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("tpl_duration_plus_5_button")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.KeyboardArrowUp,
+                                            contentDescription = "Increase duration by 5 minutes",
+                                            tint = if (canInc) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                        )
+                                    }
+                                }
+                            }
 
                             AnimatedVisibility(visible = showDurationChips) {
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    listOf(15, 20, 30, 40, 45, 60, 90, 120).forEach { mins ->
+                                    listOf(10, 20, 30, 40, 60).forEach { mins ->
                                         FilterChip(
                                             selected = durationMinutes == mins,
                                             onClick = {
@@ -1108,10 +1159,7 @@ fun TemplateBlockEditorScreen(
                                             value = customVoiceMessage,
                                             onValueChange = { customVoiceMessage = it },
                                             label = { Text("Custom Voice Message (Optional)") },
-                                            placeholder = { Text("Leave empty to use Settings default") },
-                                            supportingText = {
-                                                Text("Type {title} to insert block name.")
-                                            },
+                                            placeholder = { Text("Custom announcement") },
                                             trailingIcon = if (customVoiceMessage.isNotBlank()) {
                                                 {
                                                     IconButton(onClick = { customVoiceMessage = "" }) {
@@ -1142,8 +1190,8 @@ fun TemplateBlockEditorScreen(
             title = "Start Time",
             onDismiss = { showStartPicker = false },
             onConfirm = { pickedRaw ->
-                val picked = pickedRaw.coerceIn(0, 1425)
-                val oldDur = (endMinutes - startMinutes).coerceAtLeast(15)
+                val picked = pickedRaw.coerceIn(0, 1435)
+                val oldDur = (endMinutes - startMinutes).coerceAtLeast(5)
                 startMinutes = picked
                 endMinutes = (picked + oldDur).coerceAtMost(1440)
                 showStartPicker = false

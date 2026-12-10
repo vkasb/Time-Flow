@@ -388,7 +388,7 @@ fun TimelineNodeColumn(
 fun EmptyStateShowcaseCard(
     icon: ImageVector,
     title: String,
-    description: String,
+    description: String? = null,
     accentColor: Color = MaterialTheme.colorScheme.primary,
     @DrawableRes illustrationResId: Int? = null,
     modifier: Modifier = Modifier,
@@ -465,12 +465,14 @@ fun EmptyStateShowcaseCard(
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center
             )
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
+            if (!description.isNullOrBlank()) {
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
             Spacer(modifier = Modifier.height(2.dp))
             actions()
         }
