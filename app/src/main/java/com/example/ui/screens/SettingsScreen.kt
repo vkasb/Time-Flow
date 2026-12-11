@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.HourglassBottom
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Schedule
@@ -50,6 +51,7 @@ import com.example.alarm.RoutineAlarmScheduler
 import com.example.ui.components.CadenceScreenTopBar
 import com.example.ui.theme.ThemeMode
 import com.example.util.AlertTone
+import com.example.util.DateTimeUtils
 import com.example.util.VoiceLanguage
 import com.example.util.VoiceProfileOption
 import com.example.viewmodel.CadenceUiState
@@ -59,6 +61,7 @@ private enum class SettingsSection(
 ) {
     HUB("Settings"),
     TIME("Time & Schedule"),
+    DURATION("Block Duration"),
     ALERTS("Alerts, Voice & Tone"),
     PRE_ALARM("Pre-Alarm"),
     BATTERY_PERMISSIONS("Battery & Permissions"),
@@ -80,6 +83,8 @@ fun SettingsScreen(
     onRequestNotificationPermission: () -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetUse24HourFormat: (Boolean) -> Unit,
+    onSetDefaultBlockDurationMinutes: (Int) -> Unit,
+    onApplyDurationToSelectedDay: (Int) -> Unit,
     onSetVoiceLanguage: (VoiceLanguage) -> Unit,
     onSetAlertTone: (AlertTone) -> Unit,
     onSetGlobalPreAlarmMinutes: (Int) -> Unit,
@@ -231,6 +236,16 @@ fun SettingsScreen(
                             testTag = "settings_cat_time"
                         )
                     }
+                    item(key = "cat_duration") {
+                        SettingsCategoryRow(
+                            icon = Icons.Default.HourglassBottom,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            title = "Block Duration",
+                            summary = DateTimeUtils.formatDuration(prefs.defaultBlockDurationMinutes),
+                            onClick = { activeSection = SettingsSection.DURATION },
+                            testTag = "settings_cat_duration"
+                        )
+                    }
                     item(key = "cat_alerts") {
                         SettingsCategoryRow(
                             icon = Icons.Default.NotificationsActive,
@@ -305,6 +320,16 @@ fun SettingsScreen(
                             onOpenAlertCalendar = onOpenAlertCalendar,
                             onOpenQuickShift = onOpenQuickShift,
                             onOpenSaveTemplate = onOpenSaveTemplate
+                        )
+                    }
+                }
+
+                SettingsSection.DURATION -> {
+                    item(key = "section_duration") {
+                        SettingsDurationSection(
+                            uiState = uiState,
+                            onSetDefaultBlockDurationMinutes = onSetDefaultBlockDurationMinutes,
+                            onApplyDurationToSelectedDay = onApplyDurationToSelectedDay
                         )
                     }
                 }

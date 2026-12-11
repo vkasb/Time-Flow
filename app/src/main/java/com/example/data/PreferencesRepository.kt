@@ -38,7 +38,8 @@ data class UserPreferences(
     val ledgerLockEnabled: Boolean = false,
     val ledgerPinHash: String = "",
     val speakTimeAfterAlert: Boolean = false,
-    val defaultVoiceMessage: String = ""
+    val defaultVoiceMessage: String = "",
+    val defaultBlockDurationMinutes: Int = 60
 ) {
     fun isDateMuted(dateKey: String): Boolean = mutedDateKey.isNotBlank() && mutedDateKey == dateKey
 }
@@ -66,6 +67,7 @@ class PreferencesRepository(private val context: Context) {
         val LEDGER_PIN_HASH = stringPreferencesKey("ledger_pin_hash")
         val SPEAK_TIME_AFTER_ALERT = booleanPreferencesKey("speak_time_after_alert")
         val DEFAULT_VOICE_MESSAGE = stringPreferencesKey("default_voice_message")
+        val DEFAULT_BLOCK_DURATION_MINUTES = intPreferencesKey("default_block_duration_minutes")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.cadenceDataStore.data.map { prefs ->
@@ -91,6 +93,7 @@ class PreferencesRepository(private val context: Context) {
         val ledgerPinHash = prefs[Keys.LEDGER_PIN_HASH] ?: ""
         val speakTimeAfterAlert = prefs[Keys.SPEAK_TIME_AFTER_ALERT] ?: false
         val defaultVoiceMessage = prefs[Keys.DEFAULT_VOICE_MESSAGE] ?: ""
+        val defaultBlockDuration = (prefs[Keys.DEFAULT_BLOCK_DURATION_MINUTES] ?: 60).coerceIn(1, 720)
         UserPreferences(
             themeMode = themeMode,
             voiceLanguage = voiceLang,
@@ -111,7 +114,8 @@ class PreferencesRepository(private val context: Context) {
             ledgerLockEnabled = ledgerLockEnabled && ledgerPinHash.isNotBlank(),
             ledgerPinHash = ledgerPinHash,
             speakTimeAfterAlert = speakTimeAfterAlert,
-            defaultVoiceMessage = defaultVoiceMessage
+            defaultVoiceMessage = defaultVoiceMessage,
+            defaultBlockDurationMinutes = defaultBlockDuration
         )
     }
 
@@ -187,6 +191,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setDefaultVoiceMessage(message: String) {
         context.cadenceDataStore.edit { it[Keys.DEFAULT_VOICE_MESSAGE] = message }
+    }
+
+    suspend fun setDefaultBlockDurationMinutes(minutes: Int) {
+        context.cadenceDataStore.edit { it[Keys.DEFAULT_BLOCK_DURATION_MINUTES] = minutes.coerceIn(1, 720) }
     }
 
     suspend fun setUse24HourFormat(use24h: Boolean) {

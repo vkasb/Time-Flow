@@ -6,21 +6,26 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,7 +61,8 @@ fun QuickShiftSheet(
     blocksOnDate: List<TimeBlockEntity>,
     use24HourFormat: Boolean,
     onDismiss: () -> Unit,
-    onApplyShift: (ShiftScope, Int, Set<String>) -> Unit
+    onApplyShift: (ShiftScope, Int, Set<String>) -> Unit,
+    onSaveDayAsTemplate: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var scope by remember { mutableStateOf(ShiftScope.REMAINING) }
@@ -205,6 +211,24 @@ fun QuickShiftSheet(
                             }
                         }
                     }
+                }
+            }
+
+            if (onSaveDayAsTemplate != null && blocksOnDate.isNotEmpty()) {
+                FilledTonalButton(
+                    onClick = {
+                        onDismiss()
+                        onSaveDayAsTemplate()
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("shift_sheet_save_day_template_button")
+                ) {
+                    Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Save Day as Template (${blocksOnDate.size} blocks)")
                 }
             }
 

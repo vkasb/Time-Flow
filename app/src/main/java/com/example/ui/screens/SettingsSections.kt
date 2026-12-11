@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -42,6 +43,9 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.filled.HourglassBottom
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
@@ -86,16 +90,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.theme.ThemeMode
 import com.example.util.AlertTone
+import com.example.util.DateTimeUtils
 import com.example.util.VoiceLanguage
 import com.example.util.VoiceProfileOption
 import com.example.viewmodel.CadenceUiState
@@ -209,6 +216,236 @@ internal fun SettingsTimeSection(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SettingsDurationSection(
+    uiState: CadenceUiState,
+    onSetDefaultBlockDurationMinutes: (Int) -> Unit,
+    onApplyDurationToSelectedDay: (Int) -> Unit
+) {
+    val currentDuration = uiState.preferences.defaultBlockDurationMinutes
+    val focusManager = LocalFocusManager.current
+    var customInput by remember {
+        mutableStateOf(if (currentDuration !in listOf(10, 20, 30, 40, 60)) currentDuration.toString() else "")
+    }
+    LaunchedEffect(currentDuration) {
+        if (currentDuration in listOf(10, 20, 30, 40, 60)) {
+            customInput = ""
+        } else {
+            customInput = currentDuration.toString()
+        }
+    }
+    var showApplyConfirm by remember { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SettingsIconBox(icon = Icons.Default.HourglassBottom, tint = MaterialTheme.colorScheme.primary)
+                        Column {
+                            Text(
+                                text = "Default Block Duration",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = DateTimeUtils.formatDuration(currentDuration),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val canDec = currentDuration > 5
+                        val canInc = currentDuration < 720
+                        Surface(
+                            onClick = {
+                                val next = (currentDuration - 5).coerceAtLeast(5)
+                                onSetDefaultBlockDurationMinutes(next)
+                            },
+                            enabled = canDec,
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (canDec) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("settings_duration_minus_5_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "Decrease default duration by 5 minutes",
+                                    tint = if (canDec) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                )
+                            }
+                        }
+                        Surface(
+                            onClick = {
+                                val next = (currentDuration + 5).coerceAtMost(720)
+                                onSetDefaultBlockDurationMinutes(next)
+                            },
+                            enabled = canInc,
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (canInc) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("settings_duration_plus_5_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowUp,
+                                    contentDescription = "Increase default duration by 5 minutes",
+                                    tint = if (canInc) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(10, 20, 30, 40, 60).forEach { mins ->
+                        FilterChip(
+                            selected = currentDuration == mins,
+                            onClick = {
+                                customInput = ""
+                                onSetDefaultBlockDurationMinutes(mins)
+                            },
+                            label = { Text(DateTimeUtils.formatDuration(mins)) },
+                            modifier = Modifier.testTag("settings_duration_chip_$mins")
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = customInput,
+                        onValueChange = { raw ->
+                            customInput = raw.filter { it.isDigit() }.take(3)
+                        },
+                        label = { Text("Custom minutes") },
+                        placeholder = { Text("e.g., 45") },
+                        suffix = { Text("min") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_custom_duration_input")
+                    )
+                    Button(
+                        onClick = {
+                            val parsed = customInput.toIntOrNull()
+                            if (parsed != null && parsed >= 1) {
+                                val clamped = parsed.coerceIn(1, 720)
+                                customInput = clamped.toString()
+                                onSetDefaultBlockDurationMinutes(clamped)
+                                focusManager.clearFocus()
+                            }
+                        },
+                        enabled = (customInput.toIntOrNull() ?: 0) >= 1,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .height(52.dp)
+                            .testTag("settings_save_custom_duration_button")
+                    ) {
+                        Text("Save")
+                    }
+                }
+            }
+        }
+
+        if (uiState.selectedDayBlocks.isNotEmpty()) {
+            val targetDuration = customInput.toIntOrNull()?.coerceIn(1, 720) ?: currentDuration
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Schedule Blocks (${uiState.selectedDayBlocks.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    FilledTonalButton(
+                        onClick = { showApplyConfirm = true },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_apply_duration_day_button")
+                    ) {
+                        Icon(Icons.Default.HourglassBottom, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Apply ${DateTimeUtils.formatDuration(targetDuration)} to Day Blocks")
+                    }
+                }
+            }
+
+            if (showApplyConfirm) {
+                AlertDialog(
+                    onDismissRequest = { showApplyConfirm = false },
+                    title = { Text("Update Day Blocks") },
+                    text = {
+                        Text("Set all ${uiState.selectedDayBlocks.size} blocks on ${DateTimeUtils.formatShortDateWithYear(uiState.selectedDateKey)} to ${DateTimeUtils.formatDuration(targetDuration)}?")
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                onSetDefaultBlockDurationMinutes(targetDuration)
+                                onApplyDurationToSelectedDay(targetDuration)
+                                showApplyConfirm = false
+                            }
+                        ) {
+                            Text("Apply")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showApplyConfirm = false }) {
+                            Text(stringResource(R.string.cancel))
+                        }
+                    }
+                )
             }
         }
     }

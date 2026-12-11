@@ -30,6 +30,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -83,9 +84,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -520,11 +523,11 @@ fun TemplateBlockEditorScreen(
     val pillLabel = activeTag?.name ?: "Select Activity"
 
     var startMinutes by remember {
-        mutableIntStateOf((initialBlock?.startMinutes ?: defaultStartMinutes).coerceIn(0, 1425))
+        mutableIntStateOf((initialBlock?.startMinutes ?: defaultStartMinutes).coerceIn(0, 1439))
     }
     var endMinutes by remember {
         mutableIntStateOf(
-            (initialBlock?.endMinutes ?: defaultEndMinutes).coerceIn(startMinutes + 5, 1440)
+            (initialBlock?.endMinutes ?: defaultEndMinutes).coerceIn(startMinutes + 1, 1440)
         )
     }
     var title by remember { mutableStateOf(initialBlock?.title ?: "") }
@@ -561,10 +564,15 @@ fun TemplateBlockEditorScreen(
 
     var showStartPicker by remember { mutableStateOf(false) }
     var showEndPicker by remember { mutableStateOf(false) }
-    var showDurationChips by remember { mutableStateOf(false) }
+    var showDurationChips by remember { mutableStateOf(true) }
     var showNotificationOptions by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
 
-    val durationMinutes = (endMinutes - startMinutes).coerceAtLeast(5)
+    val durationMinutes = (endMinutes - startMinutes).coerceAtLeast(1)
+    var customDurationInput by remember {
+        val initDur = ((initialBlock?.endMinutes ?: defaultEndMinutes) - (initialBlock?.startMinutes ?: defaultStartMinutes)).coerceAtLeast(1)
+        mutableStateOf(if (initDur !in listOf(10, 20, 30, 40, 60)) initDur.toString() else "")
+    }
 
     Column(
         modifier = modifier
@@ -837,6 +845,7 @@ fun TemplateBlockEditorScreen(
                                     onClick = {
                                         val nextDur = (durationMinutes - 5).coerceAtLeast(5)
                                         endMinutes = (startMinutes + nextDur).coerceAtMost(1440)
+                                        customDurationInput = if (nextDur !in listOf(10, 20, 30, 40, 60)) nextDur.toString() else ""
                                     },
                                     enabled = canDec,
                                     shape = RoundedCornerShape(12.dp),
@@ -857,6 +866,7 @@ fun TemplateBlockEditorScreen(
                                     onClick = {
                                         val nextDur = (durationMinutes + 5).coerceAtMost(1440 - startMinutes).coerceAtLeast(5)
                                         endMinutes = (startMinutes + nextDur).coerceAtMost(1440)
+                                        customDurationInput = if (nextDur !in listOf(10, 20, 30, 40, 60)) nextDur.toString() else ""
                                     },
                                     enabled = canInc,
                                     shape = RoundedCornerShape(12.dp),
@@ -876,19 +886,66 @@ fun TemplateBlockEditorScreen(
                             }
 
                             AnimatedVisibility(visible = showDurationChips) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    listOf(10, 20, 30, 40, 60).forEach { mins ->
-                                        FilterChip(
-                                            selected = durationMinutes == mins,
-                                            onClick = {
-                                                endMinutes = (startMinutes + mins).coerceAtMost(1440)
-                                                showDurationChips = false
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        listOf(10, 20, 30, 40, 60).forEach { mins ->
+                                            FilterChip(
+                                                selected = durationMinutes == mins,
+                                                onClick = {
+                                                    endMinutes = (startMinutes + mins).coerceAtMost(1440)
+                                                    customDurationInput = ""
+                                                },
+                                                label = { Text(DateTimeUtils.formatDuration(mins)) }
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        OutlinedTextField(
+                                            value = customDurationInput,
+                                            onValueChange = { raw ->
+                                                val digits = raw.filter { it.isDigit() }.take(4)
+                                                customDurationInput = digits
+                                                val parsed = digits.toIntOrNull()
+                                                if (parsed != null && parsed >= 1) {
+                                                    val maxAllowed = (1440 - startMinutes).coerceAtLeast(1)
+                                                    endMinutes = (startMinutes + parsed.coerceIn(1, maxAllowed)).coerceAtMost(1440)
+                                                }
                                             },
-                                            label = { Text(DateTimeUtils.formatDuration(mins)) }
+                                            label = { Text("Custom minutes") },
+                                            placeholder = { Text("e.g., 45") },
+                                            suffix = { Text("min") },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("tpl_custom_duration_input")
                                         )
+                                        FilledTonalButton(
+                                            onClick = {
+                                                val parsed = customDurationInput.toIntOrNull()
+                                                if (parsed != null && parsed >= 1) {
+                                                    val maxAllowed = (1440 - startMinutes).coerceAtLeast(1)
+                                                    val clamped = parsed.coerceIn(1, maxAllowed)
+                                                    endMinutes = (startMinutes + clamped).coerceAtMost(1440)
+                                                    customDurationInput = clamped.toString()
+                                                }
+                                                focusManager.clearFocus()
+                                            },
+                                            enabled = (customDurationInput.toIntOrNull() ?: 0) >= 1,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .height(52.dp)
+                                                .testTag("tpl_custom_duration_apply_button")
+                                        ) {
+                                            Text("Set")
+                                        }
                                     }
                                 }
                             }
@@ -1190,8 +1247,8 @@ fun TemplateBlockEditorScreen(
             title = "Start Time",
             onDismiss = { showStartPicker = false },
             onConfirm = { pickedRaw ->
-                val picked = pickedRaw.coerceIn(0, 1435)
-                val oldDur = (endMinutes - startMinutes).coerceAtLeast(5)
+                val picked = pickedRaw.coerceIn(0, 1439)
+                val oldDur = (endMinutes - startMinutes).coerceAtLeast(1)
                 startMinutes = picked
                 endMinutes = (picked + oldDur).coerceAtMost(1440)
                 showStartPicker = false
@@ -1206,7 +1263,9 @@ fun TemplateBlockEditorScreen(
             title = "End Time",
             onDismiss = { showEndPicker = false },
             onConfirm = { pickedRaw ->
-                endMinutes = pickedRaw.coerceIn(startMinutes + 5, 1440)
+                endMinutes = pickedRaw.coerceIn(startMinutes + 1, 1440)
+                val updatedDur = (endMinutes - startMinutes).coerceAtLeast(1)
+                customDurationInput = if (updatedDur !in listOf(10, 20, 30, 40, 60)) updatedDur.toString() else ""
                 showEndPicker = false
             }
         )

@@ -204,6 +204,13 @@ fun TimelineScreen(
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.testTag("schedule_quick_shift_button")
                     )
+                    CadenceTopActionButton(
+                        icon = Icons.Default.BookmarkAdd,
+                        contentDescription = stringResource(R.string.save_as_template),
+                        onClick = onOpenSaveTemplate,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.testTag("schedule_save_day_template_button")
+                    )
                 }
 
                 CadenceTopActionButton(
@@ -374,7 +381,7 @@ fun TimelineScreen(
                         use24h = use24h,
                         isFirst = true,
                         isLast = true,
-                        onFillGap = { onOpenNewBlock(0, 60) }
+                        onFillGap = { onOpenNewBlock(0, null) }
                     )
                 }
             } else {

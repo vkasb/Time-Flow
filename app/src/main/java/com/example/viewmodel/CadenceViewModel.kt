@@ -1028,6 +1028,29 @@ class CadenceViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun setDefaultBlockDurationMinutes(minutes: Int) {
+        val clamped = minutes.coerceIn(1, 720)
+        viewModelScope.launch {
+            preferencesRepository.setDefaultBlockDurationMinutes(clamped)
+            showMessage("Default block duration set to ${DateTimeUtils.formatDuration(clamped)}")
+        }
+    }
+
+    fun applyDurationToSelectedDay(minutes: Int) {
+        val clamped = minutes.coerceIn(1, 720)
+        val targets = uiState.value.selectedDayBlocks
+        if (targets.isEmpty()) {
+            showMessage("No blocks on selected day.")
+            return
+        }
+        viewModelScope.launch {
+            repository.setBlocksDuration(targets, clamped)
+            RoutineAlarmScheduler.rescheduleAll(getApplication())
+            CadenceWidgetProvider.requestUpdate(getApplication())
+            showMessage("Updated ${targets.size} block(s) to ${DateTimeUtils.formatDuration(clamped)}")
+        }
+    }
+
     fun setSystemRingtoneEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setSystemRingtoneEnabled(enabled)

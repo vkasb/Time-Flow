@@ -125,9 +125,9 @@ fun TemplatesScreen(
             if (lastEnd != null && lastEnd < 23 * 60) lastEnd else 9 * 60
         }
         val suggestedEnd = if (isFillingEmptySlot && rawBlock != null) {
-            rawBlock.endMinutes.coerceAtLeast(suggestedStart + 5)
+            rawBlock.endMinutes.coerceAtLeast(suggestedStart + 1)
         } else {
-            (suggestedStart + 40).coerceAtMost(1440)
+            (suggestedStart + uiState.preferences.defaultBlockDurationMinutes).coerceAtMost(1440)
         }
 
         TemplateBlockEditorScreen(

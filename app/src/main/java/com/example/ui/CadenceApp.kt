@@ -432,10 +432,11 @@ fun CadenceApp(
                                         FloatingActionButton(
                                             onClick = {
                                                 val nextStart = computeSuggestedStartMinutes(uiState.selectedDayBlocks, uiState.currentMinutesOfDay)
+                                                val defaultDur = uiState.preferences.defaultBlockDurationMinutes
                                                 editorModal = EditorModalState(
                                                     editingBlock = null,
                                                     defaultStartMinutes = nextStart,
-                                                    defaultEndMinutes = (nextStart + 60).coerceAtMost(1440)
+                                                    defaultEndMinutes = (nextStart + defaultDur).coerceAtMost(1440)
                                                 )
                                             },
                                             shape = RoundedCornerShape(16.dp),
@@ -480,10 +481,11 @@ fun CadenceApp(
                                     FloatingActionButton(
                                         onClick = {
                                             val nextStart = computeSuggestedStartMinutes(uiState.selectedDayBlocks, uiState.currentMinutesOfDay)
+                                            val defaultDur = uiState.preferences.defaultBlockDurationMinutes
                                             editorModal = EditorModalState(
                                                 editingBlock = null,
                                                 defaultStartMinutes = nextStart,
-                                                defaultEndMinutes = (nextStart + 60).coerceAtMost(1440)
+                                                defaultEndMinutes = (nextStart + defaultDur).coerceAtMost(1440)
                                             )
                                         },
                                         shape = RoundedCornerShape(16.dp),
@@ -593,6 +595,8 @@ fun CadenceApp(
                                         },
                                         onSetThemeMode = viewModel::setThemeMode,
                                         onSetUse24HourFormat = viewModel::setUse24HourFormat,
+                                        onSetDefaultBlockDurationMinutes = viewModel::setDefaultBlockDurationMinutes,
+                                        onApplyDurationToSelectedDay = viewModel::applyDurationToSelectedDay,
                                         onSetVoiceLanguage = viewModel::setVoiceLanguage,
                                         onSetAlertTone = viewModel::setAlertTone,
                                         onSetGlobalPreAlarmMinutes = viewModel::setGlobalPreAlarmMinutes,
@@ -638,7 +642,8 @@ fun CadenceApp(
                                                         uiState.selectedDayBlocks,
                                                         uiState.currentMinutesOfDay
                                                     )
-                                                    val resolvedEnd = end ?: (resolvedStart + 60).coerceAtMost(1440)
+                                                    val defaultDur = uiState.preferences.defaultBlockDurationMinutes
+                                                    val resolvedEnd = end ?: (resolvedStart + defaultDur).coerceAtMost(1440)
                                                     editorModal = EditorModalState(
                                                         editingBlock = null,
                                                         defaultStartMinutes = resolvedStart,
@@ -708,10 +713,11 @@ fun CadenceApp(
                                                 onOpenFocusTimer = viewModel::openFocusTimer,
                                                 onOpenNewBlock = {
                                                     val nextStart = computeSuggestedStartMinutes(uiState.selectedDayBlocks, uiState.currentMinutesOfDay)
+                                                    val defaultDur = uiState.preferences.defaultBlockDurationMinutes
                                                     editorModal = EditorModalState(
                                                         editingBlock = null,
                                                         defaultStartMinutes = nextStart,
-                                                        defaultEndMinutes = (nextStart + 60).coerceAtMost(1440)
+                                                        defaultEndMinutes = (nextStart + defaultDur).coerceAtMost(1440)
                                                     )
                                                 },
                                                 onOpenSettings = { showSettings = true }
@@ -725,11 +731,12 @@ fun CadenceApp(
                                                 onDismissNewTagDialog = { showNewActivityDialog = false },
                                                 onStartBlockForTag = { tag ->
                                                     val nextStart = computeSuggestedStartMinutes(uiState.selectedDayBlocks, uiState.currentMinutesOfDay)
+                                                    val defaultDur = uiState.preferences.defaultBlockDurationMinutes
                                                     editorModal = EditorModalState(
                                                         editingBlock = null,
                                                         initialTag = tag,
                                                         defaultStartMinutes = nextStart,
-                                                        defaultEndMinutes = (nextStart + 60).coerceAtMost(1440)
+                                                        defaultEndMinutes = (nextStart + defaultDur).coerceAtMost(1440)
                                                     )
                                                 },
                                                 onSaveTag = viewModel::saveTag,
@@ -804,7 +811,8 @@ fun CadenceApp(
                         blocksOnDate = uiState.selectedDayBlocks,
                         use24HourFormat = uiState.preferences.use24HourFormat,
                         onDismiss = { showQuickShift = false },
-                        onApplyShift = viewModel::applyQuickShift
+                        onApplyShift = viewModel::applyQuickShift,
+                        onSaveDayAsTemplate = { showSaveTemplateDialog = true }
                     )
                 }
 

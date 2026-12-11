@@ -143,6 +143,16 @@ class CadenceRepository(
         dao.upsertBlocks(updated)
     }
 
+    suspend fun setBlocksDuration(blocksToUpdate: List<TimeBlockEntity>, durationMinutes: Int) {
+        if (blocksToUpdate.isEmpty()) return
+        val clampedDur = durationMinutes.coerceIn(1, 720)
+        val updated = blocksToUpdate.map { block ->
+            val newEnd = (block.startMinutes + clampedDur).coerceIn(block.startMinutes + 1, 1440)
+            block.copy(endMinutes = newEnd)
+        }
+        dao.upsertBlocks(updated)
+    }
+
     // --- Day Templates ---
     fun normalizeTemplateBlocksWithEmptyTime(blocks: List<TemplateBlockDto>): List<TemplateBlockDto> {
         val realBlocks = blocks
